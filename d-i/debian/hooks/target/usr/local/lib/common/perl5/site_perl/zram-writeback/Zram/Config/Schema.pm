@@ -44,6 +44,12 @@ sub default_config {
             writeback_limit_enabled => '1',
             writeback_limit_percent => '25',
             daily_writeback_limit => '',
+            rolling_writeback_limit => '0',
+            lifetime_writeback_limit => '0',
+            media_class => 'unknown',
+            health_gate => 'required',
+            integrity_required => '0',
+            integrity_state => 'unavailable',
             maintenance_page_indexes => '',
         },
         io_pressure => {
@@ -55,6 +61,11 @@ sub default_config {
             max_pages_pressure => '1024',
             max_pages_emergency => '4096',
         },
+        cpu_pressure => {
+            enabled => '1',
+            some_avg10_min => '0.20',
+            full_avg10_min => '0.10',
+        },
         backing_crypto => {
             cipher => 'aes-xts-plain64',
             key_size_bits => '512',
@@ -64,6 +75,8 @@ sub default_config {
         recompression => {
             enabled => '1',
             compact_after_actions => '1',
+            compact_freeable_ratio_percent => '20',
+            compact_cooldown_seconds => '900',
         },
         recompression_tier1 => {
             enabled => '1',
@@ -136,6 +149,11 @@ sub default_config {
             pressure_cooldown_seconds => '120',
             emergency_cooldown_seconds => '30',
             recovery_hysteresis_seconds => '180',
+            fallback_sample_min_seconds => '1',
+            fallback_sample_max_seconds => '60',
+            entry_dwell_seconds => '3',
+            minimum_dwell_seconds => '5',
+            jitter_percent => '10',
         },
         limits => {
             writeback_batch_size_max => undef,
@@ -157,9 +175,21 @@ sub default_config {
         },
         runtime => {
             lock_file => '__INSTALLER_PATH_DIR_RUN__/zram/zram-writeback.lock',
+            control_socket => '__INSTALLER_PATH_DIR_RUN__/zram/controller.sock',
+            ledger_file => '__INSTALLER_PATH_DIR_VAR_LIB__/zram-writeback/wear-ledger.state',
+            identity_file => '__INSTALLER_PATH_DIR_VAR_LIB__/zram-writeback/backing.identity',
             metrics_file => '',
             log_level => 'info',
             dry_run => '0',
+        },
+        working_set => {
+            refault_suppress_percent => '2',
+            activate_suppress_percent => '2',
+            minimum_age_seconds => '900',
+        },
+        mglru => {
+            observe => '1',
+            ttl_policy => 'observe',
         },
     };
 }

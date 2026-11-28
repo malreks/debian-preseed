@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use Exporter qw(import);
+use Errno qw(EAGAIN EBUSY ENOMEM EINVAL EACCES EPERM);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 use Zram::Config qw(cfg cfg_default);
 use Zram::Error qw(fatal);
@@ -12,6 +13,7 @@ use Zram::Logger qw(log_msg);
 our @EXPORT_OK = qw(
   read_first_line read_uint_attr normalize_attr write_attr_optional write_attr_required
   try_values zram_fill_pct recompress_spec writeback_spec compact_device
+  operation_accepted
 );
 
 use constant MAX_ATTR_BYTES => 65_536;
@@ -186,6 +188,7 @@ sub _audited_trigger {
     log_msg('info', "event=trigger-start id=$id action=$action device=" . cfg('ZRAM_SYSFS') .
         ' spec_bytes=' . length($spec) . ' spec=' . substr($spec, 0, 256));
     my $ok = try_values(cfg('ZRAM_SYSFS') . "/$action", "zram $action trigger", @specs);
+    my $errno = $ok ? 0 : (0 + ($! || 0));
     my $after = _trigger_counters();
     my $elapsed_ms = int((clock_gettime(CLOCK_MONOTONIC) - $started) * 1000);
     my ($writes, $bytes, $memory) = ('unknown', 'unknown', 'unknown');
@@ -201,10 +204,25 @@ sub _audited_trigger {
     my $result = !$ok ? 'failed' : _dry_run() ? 'dry-run' : 'accepted';
     # These are observed kernel deltas, not claimed NAND writes or exclusive
     # attribution: the kernel may service concurrent swap traffic during a pass.
-    log_msg($ok ? 'info' : 'warning', "event=trigger-end id=$id action=$action result=$result " .
+    my $outcome = {
+        operation => $action,
+        generation => $id,
+        requested => $spec,
+        requested_bytes => length($spec),
+        requested_pages => () = ($spec =~ /(?:page_index=|page_indexes=)/g),
+        accepted => $ok ? 1 : 0,
+        errno => $errno,
+        retryable => (!$ok && $errno == EAGAIN) ? 1 : 0,
+        observed_pages => 'unknown',
+        observed_bytes => $bytes,
+        duration_ms => $elapsed_ms,
+        effective_state => $result,
+        failure_reason => $ok ? '' : ($! || 'sysfs operation rejected'),
+    };
+    log_msg($ok ? 'info' : 'warning', "event=trigger-end id=$id action=$action result=$result errno=$errno retryable=$outcome->{retryable} " .
         "elapsed_ms=$elapsed_ms bd_writes_delta_4k=$writes backing_written_bytes=$bytes " .
         "mem_used_delta_bytes=$memory writeback_limit_remaining_4k=$remaining");
-    return $ok;
+    return $outcome;
 }
 
 sub recompress_spec {
@@ -217,11 +235,32 @@ sub writeback_spec {
 
 sub compact_device {
     my $sysfs = cfg('ZRAM_SYSFS');
-    my $changed = 0;
-    $changed += write_attr_optional("$sysfs/compact", 1, 'zram compact trigger');
+    my $started = clock_gettime(CLOCK_MONOTONIC);
+    my $changed = write_attr_optional("$sysfs/compact", 1, 'zram compact trigger');
+    my $errno = $changed ? 0 : (0 + ($! || 0));
     # Preserve the lifetime peak for auditing; setup resets it on initialization.
-    log_msg('info', 'event=compact result=' . ($changed ? (_dry_run() ? 'dry-run' : 'accepted') : 'failed'));
-    return $changed;
+    my $result = $changed ? (_dry_run() ? 'dry-run' : 'accepted') : 'failed';
+    log_msg('info', "event=compact result=$result errno=$errno retryable=" . (!$changed && $errno == EAGAIN ? 1 : 0));
+    return {
+        operation => 'compact',
+        generation => $$ . '-' . ++$TRIGGER_SEQUENCE,
+        requested => '1',
+        requested_bytes => 1,
+        requested_pages => 0,
+        accepted => $changed ? 1 : 0,
+        errno => $errno,
+        retryable => (!$changed && $errno == EAGAIN) ? 1 : 0,
+        observed_pages => 'unknown',
+        observed_bytes => 'unknown',
+        duration_ms => int((clock_gettime(CLOCK_MONOTONIC) - $started) * 1000),
+        effective_state => $result,
+        failure_reason => $changed ? '' : ($! || 'sysfs compaction rejected'),
+    };
+}
+
+sub operation_accepted {
+    my ($outcome) = @_;
+    return ref($outcome) eq 'HASH' ? ($outcome->{accepted} ? 1 : 0) : ($outcome ? 1 : 0);
 }
 
 1;

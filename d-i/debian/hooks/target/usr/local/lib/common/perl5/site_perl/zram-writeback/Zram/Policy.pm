@@ -4,22 +4,27 @@ use strict;
 use warnings;
 
 use Exporter qw(import);
+use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
+use Zram::AtomicFile qw(write_atomic_text);
 use Zram::Budget qw(refresh_daily_writeback_budget writeback_budget_allows writeback_budget_pages_available);
 use Zram::Config qw(cfg cfg_default);
 use Zram::Error qw(fatal);
 use Zram::Logger qw(log_msg);
 use Zram::IOPressure qw(io_pressure_snapshot io_pressure_log_fields);
 use Zram::Metrics qw(
-  block_state_authoritative capture_zram_state has_candidate_at_least
+  block_state_authoritative capture_zram_state has_candidate_at_least previous_working_set_counters
 );
+use Zram::Capabilities qw(capability_matrix);
 use Zram::Pressure qw(determine_pressure_state);
 use Zram::Sysfs qw(
   compact_device recompress_spec write_attr_optional writeback_spec zram_fill_pct
+  operation_accepted
 );
 use Zram::Tuning qw(
   apply_writeback_batch_size writeback_pass_pages_for_state
 );
 use Zram::Types qw(count_page_index_spec_pages);
+use Zram::Sysfs qw(read_first_line);
 
 our @EXPORT_OK = qw(
   mark_idle_for_state policy_plan run_maintenance writeback_budget_allows
@@ -115,8 +120,12 @@ sub _class_minimum_met {
 }
 
 sub _tier_has_candidate {
-    my ($tier, $stats, $cold_minimum_met) = @_;
+    my ($tier, $stats, $cold_minimum_met, $state) = @_;
     return 0 if !$tier->{enabled};
+    # Without debugfs block_state, pressure work remains bounded and class-based.
+    # Normal cold work stays disabled because candidate discovery is unavailable.
+    return ($state ne 'normal' && _tier_max_pages($tier, $state) > 0)
+        if !$stats->{block_state_available};
     return 0 if !$cold_minimum_met;
     if (exists $TIER_MIN_KEY{$tier->{type}}) {
         return _class_minimum_met(
@@ -310,6 +319,52 @@ sub _fill_gate_met {
     return $fill_pct >= cfg('ZRAM_COLD_TIER_MIN_ZRAM_FILL_PCT') ? 1 : 0;
 }
 
+sub _boot_id {
+    return read_first_line(cfg('ZRAM_PROCFS_ROOT') . '/sys/kernel/random/boot_id') // '';
+}
+
+sub _compaction_cooldown_elapsed {
+    my $path = cfg('ZRAM_RUNTIME_DIR') . '/compaction.state';
+    return 1 if !-f $path || -l $path;
+    open my $fh, '<', $path or return 1;
+    my (%saved, $bytes);
+    while (my $line = <$fh>) {
+        $bytes += length($line);
+        last if $bytes > 1024;
+        chomp $line;
+        my ($key, $value) = split /=/, $line, 2;
+        $saved{$key} = $value if defined $key && defined $value;
+    }
+    close $fh;
+    return 1 if ($saved{boot_id} // '') ne _boot_id();
+    return 1 if ($saved{monotonic} // '') !~ /\A[0-9]+(?:\.[0-9]+)?\z/;
+    return clock_gettime(CLOCK_MONOTONIC) - $saved{monotonic}
+        >= cfg('ZRAM_COMPACT_COOLDOWN_SECONDS') ? 1 : 0;
+}
+
+sub _compaction_admitted {
+    my ($state, $stats, $plan) = @_;
+    return 0 if $state ne 'normal' || !_enabled('ZRAM_COLD_TIER_COMPACT_ENABLE');
+    return 0 if !(@{$plan->{recompress}} || @{$plan->{writeback}});
+    return 0 if !defined($stats->{zsmalloc_freeable_ratio_percent})
+        || $stats->{zsmalloc_freeable_ratio_percent} eq 'unknown'
+        || $stats->{zsmalloc_freeable_ratio_percent} < cfg('ZRAM_COMPACT_FREEABLE_RATIO_PERCENT');
+    return 0 if !_compaction_cooldown_elapsed();
+    return 0 if defined($stats->{cpu_psi_some_avg10_millionths})
+        && $stats->{cpu_psi_some_avg10_millionths} ne 'unknown'
+        && $stats->{cpu_psi_some_avg10_millionths} >= cfg('ZRAM_CPU_PSI_SOME_AVG10_THRESHOLD_UNITS');
+    return 1;
+}
+
+sub _record_compaction {
+    my $path = cfg('ZRAM_RUNTIME_DIR') . '/compaction.state';
+    write_atomic_text(
+        $path,
+        'boot_id=' . _boot_id() . "\nmonotonic=" . clock_gettime(CLOCK_MONOTONIC) . "\n",
+        mode => 0600,
+    );
+}
+
 sub policy_plan {
     my ($state, $stats, %opts) = @_;
     my $budget_pages_available = exists $opts{writeback_pages_available}
@@ -340,10 +395,10 @@ sub policy_plan {
         writeback_pass_pages => $remaining_pages,
     );
 
-    if ($cold_tier_enabled && _enabled('ZRAM_COLD_TIER_RECOMPRESS_ENABLE')) {
+    if (!$opts{working_set_guard} && $cold_tier_enabled && _enabled('ZRAM_COLD_TIER_RECOMPRESS_ENABLE')) {
         $cold_minimum_met = _cold_minimum_met($stats);
         for my $tier (_tiers()) {
-            next if !_tier_has_candidate($tier, $stats, $cold_minimum_met);
+            next if !_tier_has_candidate($tier, $stats, $cold_minimum_met, $state);
             my $spec = _recompress_spec($tier, $state, $recompress_remaining);
             next if $spec eq '';
             push @{$plan{recompress}}, $spec;
@@ -389,7 +444,9 @@ sub policy_plan {
                 log_msg('debug', "skipping manual page indexes with $manual_pages pages; pass budget remaining=$remaining_pages");
             }
         }
-        if (($state eq 'pressure' || $state eq 'emergency') && _incompressible_candidate($stats, $cold_minimum_met)) {
+        if (!$opts{working_set_guard}
+            && ($state eq 'pressure' || $state eq 'emergency')
+            && _incompressible_candidate($stats, $cold_minimum_met)) {
             _add_writeback(
                 \%plan,
                 $stats,
@@ -397,15 +454,16 @@ sub policy_plan {
                 \$remaining_pages,
             );
         }
-        if ($state eq 'emergency' && _huge_idle_writeback_candidate($stats, $cold_minimum_met)) {
+        if (!$opts{working_set_guard}
+            && $state eq 'emergency'
+            && _huge_idle_writeback_candidate($stats, $cold_minimum_met)) {
             _add_writeback(\%plan, $stats, 'huge_idle', \$remaining_pages);
         }
     }
 
     # Device-wide compaction has no page budget; leave it to normal
     # maintenance rather than adding an unbounded tail to a relief pass.
-    $plan{compact} = $state eq 'normal' && (@{$plan{recompress}} || @{$plan{writeback}})
-        && _enabled('ZRAM_COLD_TIER_COMPACT_ENABLE') ? 1 : 0;
+    $plan{compact} = _compaction_admitted($state, $stats, \%plan) ? 1 : 0;
     return \%plan;
 }
 
@@ -413,7 +471,12 @@ sub _apply_plan {
     my ($plan) = @_;
     my $operations = 0;
     for my $spec (@{$plan->{recompress}}) {
-        $operations += recompress_spec($spec);
+        my $result = recompress_spec($spec);
+        if (!operation_accepted($result) && ref($result) eq 'HASH' && $result->{retryable}) {
+            select undef, undef, undef, 0.05;
+            $result = recompress_spec($spec);
+        }
+        $operations++ if operation_accepted($result);
     }
     if (@{$plan->{writeback}}) {
         # Recompression is always first. Its CPU work and candidate discovery
@@ -449,10 +512,18 @@ sub _apply_plan {
             ' batch_applied=' . $tuning->{applied} .
             " pass_page_limit=$limit selected_pages=" . ($limit - $remaining));
         for my $spec (@bounded) {
-            $operations += writeback_spec($spec);
+            my $result = writeback_spec($spec);
+            if (!operation_accepted($result) && ref($result) eq 'HASH' && $result->{retryable}) {
+                select undef, undef, undef, 0.05;
+                $result = writeback_spec($spec);
+            }
+            $operations++ if operation_accepted($result);
         }
     }
-    compact_device() if $operations > 0 && $plan->{compact} && $plan->{state} eq 'normal';
+    if ($operations > 0 && $plan->{compact} && $plan->{state} eq 'normal') {
+        my $result = compact_device();
+        _record_compaction() if ref($result) eq 'HASH' ? $result->{accepted} : $result;
+    }
     return $operations;
 }
 
@@ -525,12 +596,40 @@ sub run_maintenance {
         };
     }
     my $mark_succeeded = mark_idle_for_state($state);
+    my $previous = previous_working_set_counters();
+    my $capabilities = capability_matrix();
+    my $block_state_cap = $capabilities->{features}{targeted_writeback}
+        // ($capabilities->{telemetry}{block_state}{semantically_verified} ? 1 : 0);
+    my $scan_block_state = $block_state_cap ? 1 : 0;
     my $stats = capture_zram_state(
         "maintenance-$state-candidates",
         state => $state,
         idle_age_sec => $idle_age,
+        scan_block_state => $scan_block_state,
         writeback_class_caps => _writeback_class_caps($state, $budget_pages_available, $io),
     );
+    my $working_set_guard = 0;
+    $working_set_guard = 1 if !$stats->{vmstat_valid} && $state ne 'emergency';
+    if ($previous->{valid} && $stats->{vmstat_valid}) {
+        my $refault_now = ($stats->{refault_anon} // 0) + ($stats->{refault_file} // 0);
+        my $refault_before = ($previous->{counters}{refault_anon} // 0) + ($previous->{counters}{refault_file} // 0);
+        my $activate_now = ($stats->{activate_anon} // 0) + ($stats->{activate_file} // 0);
+        my $activate_before = ($previous->{counters}{activate_anon} // 0) + ($previous->{counters}{activate_file} // 0);
+        my $refault_delta = $refault_now >= $refault_before ? $refault_now - $refault_before : 0;
+        my $activate_delta = $activate_now >= $activate_before ? $activate_now - $activate_before : 0;
+        my $refault_threshold = int(($activate_delta * cfg('ZRAM_WORKING_SET_REFAULT_SUPPRESS_PERCENT')) / 100);
+        $refault_threshold = 1 if $refault_threshold < 1;
+        $working_set_guard = 1 if $refault_delta >= $refault_threshold && $refault_delta > 0;
+        for my $counter (qw(allocstall compaction_stall)) {
+            next if !defined($stats->{$counter}) || $stats->{$counter} eq 'unknown';
+            next if !defined($previous->{counters}{$counter});
+            my $delta = $stats->{$counter} >= $previous->{counters}{$counter}
+                ? $stats->{$counter} - $previous->{counters}{$counter} : 0;
+            $working_set_guard = 1 if $delta > 0;
+        }
+    }
+    log_msg('info', 'zram working-set guard active; refaults suppress recompression')
+        if $working_set_guard;
     if (!block_state_authoritative($stats)) {
         log_msg('warning', 'zram candidate snapshot is not authoritative; automatic targeted writeback suppressed, bounded recompression remains available');
     }
@@ -540,6 +639,7 @@ sub run_maintenance {
         budget_allows => $budget_allows,
         io_pressure => $io,
         writeback_pages_available => $budget_pages_available,
+        working_set_guard => $working_set_guard,
     );
 
     log_msg(

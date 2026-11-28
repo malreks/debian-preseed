@@ -14,7 +14,7 @@ has device => (is => 'ro', default => sub { Zram::Setup::Device->new() });
 has lock   => (is => 'ro', default => sub { Zram::Setup::Lock->new() });
 
 sub run {
-    my ($self, $action) = @_;
+    my ($self, $action, @args) = @_;
     if ($action eq 'status') {
         return 0 if !$self->config()->enabled() && do { print "enabled=0\n"; 1 };
         return $self->device()->status();
@@ -27,6 +27,7 @@ sub run {
     return $self->device()->stop()         if $action eq 'stop';
     return $self->device()->reset()        if $action eq 'reset';
     return $self->device()->wait_backing() if $action eq 'wait-backing';
+    return $self->device()->backing()->provision(@args) if $action eq 'provision';
     die "unreachable zram lifecycle action\n";
 }
 

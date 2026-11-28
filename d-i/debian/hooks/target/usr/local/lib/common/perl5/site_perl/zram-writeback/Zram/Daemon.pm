@@ -3,180 +3,335 @@ package Zram::Daemon;
 use strict;
 use warnings;
 
-use Errno qw(EINTR);
+use Errno qw(EINTR EAGAIN);
 use Exporter qw(import);
-use Fcntl qw(F_GETFD F_SETFD FD_CLOEXEC O_NONBLOCK O_RDWR);
+use Fcntl qw(F_GETFL F_SETFL O_NONBLOCK O_RDWR FD_CLOEXEC F_GETFD F_SETFD);
 use IO::Handle qw();
-use IO::Poll qw(POLLERR POLLHUP POLLNVAL POLLPRI);
+use IO::Poll qw(POLLERR POLLHUP POLLIN POLLNVAL POLLPRI);
+use IO::Select;
+use IO::Socket::UNIX;
+use Socket qw(SOCK_STREAM);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
-use Zram::Config qw(cfg);
+
+use Zram::AtomicFile qw(write_atomic_text);
+use Zram::Config qw(cfg cfg_default);
+use Zram::Budget qw(refresh_daily_writeback_budget writeback_budget_pages_available);
+use Zram::Control qw(control_socket_path);
 use Zram::Daemon::Controller;
+use Zram::Device qw(render_status_json);
 use Zram::Error qw(fatal);
-use Zram::Lock qw(try_acquire_lock);
+use Zram::Lock qw(ensure_runtime_dir try_acquire_lock);
 use Zram::Logger qw(log_msg);
+use Zram::Metrics qw(capture_zram_state);
 use Zram::Policy qw(run_maintenance);
 use Zram::Pressure qw(determine_pressure_state);
 use Zram::Procfs qw(proc_path);
 use Zram::Tuning qw(apply_writeback_batch_size);
+use Zram::Sysfs qw(writeback_spec operation_accepted read_first_line);
+use Zram::Types qw(validate_writeback_spec count_page_index_spec_pages);
 
 our @EXPORT_OK = qw(run_daemon);
 
-# The daemon currently registers only the memory PSI "some" and "full"
-# descriptors. IO::Poll keeps that bounded set simple; add Linux::Epoll only
-# when the daemon gains materially broader descriptor fan-out.
-sub _register_psi_trigger {
-    my ($path, $kind, $stall_us, $window_us) = @_;
-    return if $stall_us <= 0;
+sub _set_nonblocking {
+    my ($fh) = @_;
+    my $flags = fcntl($fh, F_GETFL, 0);
+    defined $flags && fcntl($fh, F_SETFL, $flags | O_NONBLOCK)
+        or fatal('failed to set zram controller descriptor nonblocking');
+    my $fdflags = fcntl($fh, F_GETFD, 0);
+    defined $fdflags && fcntl($fh, F_SETFD, $fdflags | FD_CLOEXEC)
+        or fatal('failed to set zram controller descriptor close-on-exec');
+}
 
-    sysopen my $fh, $path, O_RDWR | O_NONBLOCK
-        or fatal("failed to open PSI trigger path $path: $!");
-    my $flags = fcntl($fh, F_GETFD, 0);
-    defined $flags or fatal("failed to read PSI $kind trigger descriptor flags at $path: $!");
-    fcntl($fh, F_SETFD, $flags | FD_CLOEXEC)
-        or fatal("failed to set close-on-exec on PSI $kind trigger at $path: $!");
+sub _register_psi_trigger {
+    my ($resource, $kind, $stall_us, $window_us) = @_;
+    return if !defined($stall_us) || $stall_us <= 0;
+    my $path = proc_path('pressure', $resource);
+    sysopen my $fh, $path, O_RDWR | O_NONBLOCK or return;
+    _set_nonblocking($fh);
     my $trigger = "$kind $stall_us $window_us\n";
-    if (!print {$fh} $trigger) {
-        my $error = $!;
+    if (!print {$fh} $trigger || !$fh->flush) {
         close $fh;
-        fatal("failed to register PSI $kind trigger at $path: $error");
+        return;
     }
-    $fh->flush or fatal("failed to flush PSI $kind trigger at $path: $!");
-    return {
-        fh => $fh,
-        kind => $kind,
-        stall_us => $stall_us,
-        window_us => $window_us,
-    };
+    return { fh => $fh, resource => $resource, kind => $kind, stall_us => $stall_us, window_us => $window_us };
 }
 
 sub _register_triggers {
-    my $path = proc_path('pressure', 'memory');
-    my $window_us = cfg('ZRAM_DAEMON_PSI_WINDOW_US');
+    my $window = cfg('ZRAM_DAEMON_PSI_WINDOW_US');
     my @triggers;
-
-    push @triggers, _register_psi_trigger($path, 'some', cfg('ZRAM_DAEMON_PSI_SOME_STALL_US'), $window_us);
-    push @triggers, _register_psi_trigger($path, 'full', cfg('ZRAM_DAEMON_PSI_FULL_STALL_US'), $window_us);
-    @triggers = grep { defined $_ } @triggers;
-    @triggers or fatal('zram PSI daemon requires at least one enabled memory pressure trigger');
-    return @triggers;
-}
-
-sub _poll_triggers {
-    my ($poll, $timeout_sec, @triggers) = @_;
-    # IO::Poll accepts seconds and converts to milliseconds internally.
-    my $ready = $poll->poll($timeout_sec);
-    if (!defined $ready || $ready < 0) {
-        return 0 if $! == EINTR;
-        fatal("zram PSI poll failed: $!");
-    }
-    if ($ready > 0) {
-        for my $trigger (@triggers) {
-            my $events = $poll->events($trigger->{fh});
-            next if !defined $events;
-            if ($events & (POLLERR | POLLHUP | POLLNVAL)) {
-                fatal("zram PSI $trigger->{kind} trigger became unavailable");
+    for my $resource (qw(memory cpu io)) {
+        for my $kind (qw(some full)) {
+            my $trigger = _register_psi_trigger(
+                $resource, $kind,
+                $kind eq 'some' ? cfg('ZRAM_DAEMON_PSI_SOME_STALL_US') : cfg('ZRAM_DAEMON_PSI_FULL_STALL_US'),
+                $window,
+            );
+            if ($trigger) {
+                push @triggers, $trigger;
+                log_msg('info', "registered zram PSI trigger resource=$resource kind=$kind");
+            } else {
+                log_msg('warning', "zram PSI trigger unavailable resource=$resource kind=$kind; fallback sampling remains active");
             }
         }
     }
-    return $ready > 0 ? 1 : 0;
+    return @triggers;
 }
 
-sub _run_pressure_pass {
-    my ($state, $reasons) = @_;
-    my $lock_fh = try_acquire_lock();
-    if (!defined $lock_fh) {
-        log_msg('debug', "zram PSI daemon skipped $state pass because another pass is active");
-        return undef;
+sub _open_control_socket {
+    ensure_runtime_dir();
+    my $path = control_socket_path();
+    if (-e $path || -l $path) {
+        -S $path or fatal('zram controller socket path is not a socket');
+        my @st = lstat($path) or fatal('failed to inspect zram controller socket');
+        $st[4] == 0 or fatal('zram controller socket is not root-owned');
+        ($st[2] & 0777) == 0600 or fatal('zram controller socket has unsafe permissions');
+        unlink $path or fatal("failed to replace stale zram controller socket: $!");
     }
-    run_maintenance(state => $state, reasons => $reasons);
-    return 1;
+    my $server = IO::Socket::UNIX->new(Type => SOCK_STREAM, Local => $path, Listen => 8)
+        or fatal("failed to create zram controller socket $path: $!");
+    chmod 0600, $path or fatal("failed to protect zram controller socket $path: $!");
+    _set_nonblocking($server);
+    return $server;
 }
 
-sub _apply_tuning_state {
-    my ($state) = @_;
-    my $lock_fh = try_acquire_lock();
-    if (!defined $lock_fh) {
-        log_msg('debug', "zram PSI daemon deferred $state iodepth update because another pass is active");
-        return undef;
+sub _queue_request {
+    my ($pending, $request) = @_;
+    if ($request eq 'wake' || $request eq 'maintenance') {
+        $pending->{wake} = 1;
+        return 'ok queued';
     }
-    apply_writeback_batch_size($state);
-    return 1;
+    if ($request =~ /\Amaintenance\s+--state=(normal|pressure|emergency)\z/) {
+        $pending->{state} = $1;
+        return 'ok queued';
+    }
+    if ($request =~ /\Awriteback-spec\s+(.+)\z/) {
+        my $spec = $1;
+        validate_writeback_spec('controller writeback request', $spec, 0, cfg('ZRAM_WRITEBACK_SPEC_MAX_BYTES'));
+        $pending->{writeback} = $spec;
+        return 'ok queued';
+    }
+    if ($request eq 'apply') {
+        $pending->{apply} = 1;
+        return 'ok queued';
+    }
+    return undef;
+}
+
+sub _handle_control_client {
+    my ($client, $pending) = @_;
+    _set_nonblocking($client);
+    my $readable = IO::Select->new($client)->can_read(1);
+    if (!$readable) {
+        close $client;
+        return;
+    }
+    my $buffer = '';
+    my $read = sysread($client, $buffer, 4096);
+    if (!defined($read) || $read == 0) {
+        close $client;
+        return;
+    }
+    $buffer =~ s/\A\s+//;
+    $buffer =~ s/\s+\z//;
+    my $response;
+    if ($buffer eq 'status') {
+        $response = 'ok ' . render_status_json();
+    } elsif ($buffer eq 'metrics') {
+        capture_zram_state('controller-query', scan_block_state => 0);
+        $response = 'ok metrics';
+    } else {
+        $response = _queue_request($pending, $buffer) // 'error unsupported request';
+    }
+    print {$client} "$response\n";
+    close $client;
+}
+
+sub _boot_id {
+    return read_first_line(proc_path('sys/kernel/random/boot_id')) // '';
+}
+
+sub _read_controller_state {
+    my $path = cfg('ZRAM_RUNTIME_DIR') . '/controller.state';
+    return {} if !-f $path || -l $path;
+    open my $fh, '<', $path or return {};
+    my (%state, $bytes);
+    while (my $line = <$fh>) {
+        $bytes += length($line);
+        last if $bytes > 16_384 || length($line) > 1024;
+        chomp $line;
+        my ($key, $value) = split /=/, $line, 2;
+        next if !defined($key) || !defined($value);
+        next if $key !~ /\A[A-Za-z0-9_]+\z/ || $value =~ /[\x00-\x1f\x7f]/;
+        $state{$key} = $value;
+    }
+    close $fh;
+    return {} if $bytes > 16_384;
+    return { boot_mismatch => 1 } if defined($state{boot_id}) && $state{boot_id} ne _boot_id();
+    return \%state;
+}
+
+sub _persist_controller_state {
+    my ($controller) = @_;
+    write_atomic_text(
+        cfg('ZRAM_RUNTIME_DIR') . '/controller.state',
+        join("\n",
+            'schema_version=1',
+            'boot_id=' . _boot_id(),
+            'state=' . $controller->last_state(),
+            'tuning_state=' . $controller->last_tuning_state(),
+            'last_pass_at=' . ($controller->last_pass_at() // ''),
+            'last_emergency_pass_at=' . ($controller->last_emergency_pass_at() // ''),
+            'normal_since=' . ($controller->normal_since() // ''),
+            'candidate_since=' . ($controller->candidate_since() // ''),
+            'last_idle_mark_generation=' . $controller->last_idle_mark_generation(),
+            'capability_generation=' . $controller->capability_generation(),
+            'last_operation=' . $controller->last_operation(),
+            'last_fault=' . $controller->last_fault(),
+            'recovery_backoff_seconds=' . $controller->recovery_backoff_seconds(),
+        ) . "\n",
+        mode => 0600,
+    );
+}
+
+sub _run_queued {
+    my ($pending, $controller) = @_;
+    if ($pending->{apply}) {
+        apply_writeback_batch_size('normal');
+        $pending->{apply} = 0;
+    }
+    if (defined $pending->{writeback}) {
+        my $spec = delete $pending->{writeback};
+        refresh_daily_writeback_budget();
+        my $available = writeback_budget_pages_available();
+        my $pages = count_page_index_spec_pages('controller writeback request', $spec);
+        if (defined($available) && $pages > $available) {
+            log_msg('warning', "controller writeback request suppressed by durable budget pages=$pages available=$available");
+            return 1;
+        }
+        my $result = writeback_spec($spec);
+        operation_accepted($result) or fatal('controller writeback request was rejected');
+        refresh_daily_writeback_budget();
+        return 1;
+    }
+    if (defined $pending->{state}) {
+        my $state = delete $pending->{state};
+        run_maintenance(state => $state, reasons => ['protected control request']);
+        return 1;
+    }
+    if ($pending->{wake}) {
+        $pending->{wake} = 0;
+        return 1;
+    }
+    return 0;
 }
 
 sub run_daemon {
     return 0 if !cfg('ZRAM_DAEMON_ENABLED');
     return 0 if !cfg('ZRAM_PRESSURE_ENABLED');
-
+    my $controller_lock = try_acquire_lock();
+    defined $controller_lock or fatal('zram controller singleton is already owned');
     my @triggers = _register_triggers();
-    my $poll = IO::Poll->new();
-    for my $trigger (@triggers) {
-        $poll->mask($trigger->{fh} => POLLPRI | POLLERR | POLLHUP);
-        log_msg(
-            'info',
-            "registered zram PSI $trigger->{kind} trigger " .
-            "stall_us=$trigger->{stall_us} window_us=$trigger->{window_us}"
-        );
-    }
-
+    my $server = _open_control_socket();
+    my $signal_read;
+    my $signal_write;
+    pipe($signal_read, $signal_write) or fatal('failed to create zram controller signal pipe');
+    _set_nonblocking($signal_read);
+    _set_nonblocking($signal_write);
     my $stop = 0;
-    local $SIG{TERM} = sub { $stop = 1; };
-    local $SIG{INT} = sub { $stop = 1; };
+    local $SIG{TERM} = sub { syswrite($signal_write, 'T'); };
+    local $SIG{INT} = sub { syswrite($signal_write, 'I'); };
+    local $SIG{HUP} = sub { syswrite($signal_write, 'H'); };
 
+    my $poll = IO::Poll->new();
+    $poll->mask($server => POLLIN | POLLERR | POLLHUP);
+    $poll->mask($signal_read => POLLIN | POLLERR | POLLHUP);
+    for my $trigger (@triggers) {
+        $poll->mask($trigger->{fh} => POLLPRI | POLLERR | POLLHUP | POLLNVAL);
+    }
     my $controller = Zram::Daemon::Controller->new(
         pressure_cooldown_seconds => cfg('ZRAM_DAEMON_PRESSURE_COOLDOWN_SEC'),
         emergency_cooldown_seconds => cfg('ZRAM_DAEMON_EMERGENCY_COOLDOWN_SEC'),
         recovery_hysteresis_seconds => cfg('ZRAM_DAEMON_RECOVERY_HYSTERESIS_SEC'),
+        entry_dwell_seconds => cfg_default('ZRAM_DAEMON_ENTRY_DWELL_SEC', 3),
+        minimum_dwell_seconds => cfg_default('ZRAM_DAEMON_MIN_DWELL_SEC', 5),
+        jitter_percent => cfg_default('ZRAM_DAEMON_JITTER_PERCENT', 10),
     );
-    my $poll_timeout = cfg('ZRAM_DAEMON_POLL_TIMEOUT_SEC');
+    my $saved_state = _read_controller_state();
+    if ($saved_state->{boot_mismatch}) {
+        $controller->last_state('recovery');
+        $controller->last_tuning_state('normal');
+    } elsif (%{$saved_state}) {
+        $controller->restore($saved_state);
+    }
+    my %pending;
+    my $fallback_min = cfg_default('ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC', 1);
+    my $fallback_max = cfg_default('ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC', 60);
+    my $fallback_ceiling = @triggers == 6 ? $fallback_max : ($fallback_min * 2 < $fallback_max ? $fallback_min * 2 : $fallback_max);
+    my $fallback = @triggers == 6 ? $fallback_max : $fallback_min;
+    my $next_sample = clock_gettime(CLOCK_MONOTONIC);
+    log_msg('info', 'zram single-writer controller started');
 
-    log_msg('info', 'zram PSI daemon started');
     while (!$stop) {
-        my $event = _poll_triggers($poll, $poll_timeout, @triggers);
-        last if $stop;
-
         my $now = clock_gettime(CLOCK_MONOTONIC);
+        my $deadline = $next_sample - $now;
+        $deadline = 0 if $deadline < 0;
+        my $ready = $poll->poll($deadline);
+        if (!defined($ready) || $ready < 0) {
+            next if $! == EINTR;
+            fatal("zram controller poll failed: $!");
+        }
+        my $event = 0;
+        if ($poll->events($signal_read) & POLLIN) {
+            sysread($signal_read, my $signal, 32);
+            $stop = 1 if defined($signal) && $signal =~ /[TI]/;
+            $event = 1 if defined($signal) && $signal =~ /H/;
+        }
+        if ($poll->events($server) & POLLIN) {
+            my $client = $server->accept();
+            _handle_control_client($client, \%pending) if $client;
+            $event = 1;
+        }
+        for my $trigger (@triggers) {
+            my $events = $poll->events($trigger->{fh});
+            if ($events & (POLLERR | POLLHUP | POLLNVAL)) {
+                log_msg('warning', "zram PSI trigger closed resource=$trigger->{resource} kind=$trigger->{kind}");
+                next;
+            }
+            $event = 1 if $events & POLLPRI;
+        }
+        $now = clock_gettime(CLOCK_MONOTONIC);
+        if ($now >= $next_sample) {
+            $event = 1;
+            $next_sample = $now + $fallback;
+            $fallback = $fallback < $fallback_ceiling ? $fallback * 2 : $fallback_ceiling;
+        }
+        if (!$event && !%pending) {
+            next;
+        }
         my ($state, $reasons) = determine_pressure_state();
         my $decision = $controller->observe($now, $state);
-        if ($state eq 'normal') {
-            if ($decision->{recovered}) {
-                log_msg('info', 'zram PSI daemon recovered to normal pressure state');
-            }
-            if (defined $decision->{tune}) {
-                my $tuning_applied = _apply_tuning_state($decision->{tune});
-                $controller->tuning_applied($decision->{tune})
-                    if defined $tuning_applied;
-            } elsif ($event && $controller->last_state() ne 'normal') {
-                log_msg('debug', 'zram PSI daemon ignored event below pressure thresholds');
-            }
-            next;
+        my $ran = _run_queued(\%pending, $controller);
+        if (!$ran && $decision->{run} && !$decision->{degraded}) {
+            my $policy_state = $decision->{state} eq 'critical' ? 'emergency' :
+                $decision->{state} eq 'elevated' ? 'pressure' : 'normal';
+            run_maintenance(state => $policy_state, reasons => $reasons);
+            $controller->pass_completed($decision->{state}, clock_gettime(CLOCK_MONOTONIC));
+            $controller->last_operation('maintenance-' . $policy_state);
+            _persist_controller_state($controller);
         }
-
-        if (defined $decision->{tune}) {
-            my $tuning_applied = _apply_tuning_state($decision->{tune});
-            $controller->tuning_applied($decision->{tune})
-                if defined $tuning_applied;
-        }
-        if (!$decision->{run}) {
-            log_msg(
-                'debug',
-                'zram PSI daemon suppressed ' . $state .
-                ' pass inside cooldown reason=' . join('; ', @{$reasons || []})
-            );
-            next;
-        }
-
-        log_msg(
-            'info',
-            'zram PSI daemon dispatching ' . $state .
-            ' pass source=' . ($event ? 'psi' : 'periodic') .
-            ' reason=' . join('; ', @{$reasons || []}),
-        );
-        my $pass_ran = _run_pressure_pass($state, $reasons);
-        if (defined $pass_ran) {
-            $controller->pass_completed($state, clock_gettime(CLOCK_MONOTONIC));
-        }
+        $controller->tuning_applied($decision->{tune}) if defined $decision->{tune};
+        $fallback = $fallback_max if @triggers == 6;
     }
-    log_msg('info', 'zram PSI daemon stopped');
+    # Stop accepting work, then close the socket and persist a final bounded snapshot.
+    close $server;
+    close $_->{fh} for @triggers;
+    close $signal_read;
+    close $signal_write;
+    unlink control_socket_path() if -S control_socket_path();
+    capture_zram_state('controller-stop', scan_block_state => 0);
+    _persist_controller_state($controller);
+    close $controller_lock;
+    log_msg('info', 'zram single-writer controller stopped');
     return 0;
 }
 

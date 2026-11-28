@@ -864,7 +864,7 @@ installer_systemd_dropin_dir() {
     system/x-clamav-signature-update.service) printf '%s\n' "$DIR_SYSTEMD_SYSTEM_X_CLAMAV_SIGNATURE_UPDATE_DROPIN" ;;
     system/x-syncthing.service) printf '%s\n' "$DIR_SYSTEMD_SYSTEM_X_SYNCTHING_DROPIN" ;;
     system/xfs_healer_start.service) printf '%s\n' "$DIR_SYSTEMD_SYSTEM_XFS_HEALER_START_DROPIN" ;;
-    system/zram-writeback.service) printf '%s\n' "$DIR_SYSTEMD_SYSTEM_ZRAM_DROPIN" ;;
+    system/zram-controller.service) printf '%s\n' "$DIR_SYSTEMD_SYSTEM_ZRAM_DROPIN" ;;
     user/app-.scope) printf '%s\n' "$DIR_SYSTEMD_USER_APP_FAMILY_SCOPE_DROPIN" ;;
     user/app.slice) printf '%s\n' "$DIR_SYSTEMD_USER_APP_SLICE_DROPIN" ;;
     system/user-.slice) printf '%s\n' "$DIR_SYSTEMD_SYSTEM_USER_FAMILY_SLICE_DROPIN" ;;

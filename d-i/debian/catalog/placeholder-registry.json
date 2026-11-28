@@ -6459,12 +6459,9 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -6476,7 +6473,7 @@
       "namespace": "SCALAR",
       "owner": {
         "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "phase": "target-asset"
       },
       "producer_map": "typed consumer contract",
@@ -6490,11 +6487,38 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-setup.service.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-setup.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "INSTALLER_FILE_ZRAM_CONTROLLER_HELPER",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__INSTALLER_FILE_ZRAM_CONTROLLER_HELPER__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
+        "source_members": [
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
+          "hooks/target/etc/systemd/common/system/zram-setup.service.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -6545,37 +6569,6 @@
       ],
       "syntax": "consumer-defined-validated-scalar-or-block",
       "token": "__INSTALLER_FILE_ZRAM_SETUP_HELPER__"
-    },
-    {
-      "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-        "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
-        ]
-      },
-      "default_policy": "fail-closed",
-      "encoding": "UTF-8",
-      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
-      "literal_members": [],
-      "must_be_absent_from_final_target": true,
-      "name": "INSTALLER_FILE_ZRAM_WRITEBACK_HELPER",
-      "namespace": "SCALAR",
-      "owner": {
-        "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-        "phase": "target-asset"
-      },
-      "producer_map": "typed consumer contract",
-      "publication_kind": "template",
-      "required": true,
-      "source_family": [
-        "target-asset"
-      ],
-      "syntax": "consumer-defined-validated-scalar-or-block",
-      "token": "__INSTALLER_FILE_ZRAM_WRITEBACK_HELPER__"
     },
     {
       "consumer": {
@@ -17176,7 +17169,8 @@
       "consumer": {
         "module": "hooks/target/etc/labwc/desktop.conf.tmpl",
         "source_members": [
-          "hooks/target/etc/labwc/desktop.conf.tmpl"
+          "hooks/target/etc/labwc/desktop.conf.tmpl",
+          "hooks/target/usr/local/bin/desktop/labwc-session.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -17204,7 +17198,8 @@
       "consumer": {
         "module": "hooks/target/etc/labwc/desktop.conf.tmpl",
         "source_members": [
-          "hooks/target/etc/labwc/desktop.conf.tmpl"
+          "hooks/target/etc/labwc/desktop.conf.tmpl",
+          "hooks/target/usr/local/bin/desktop/labwc-session.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -19050,6 +19045,7 @@
           "hooks/target/etc/rsyslog.d/38-timeshift.conf.tmpl",
           "hooks/target/etc/rsyslog.d/39-security-scanners.conf.tmpl",
           "hooks/target/etc/rsyslog.d/40-nftables.conf.tmpl",
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/57-crowdsec-logs.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/58-native-logs.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/59-log-layout.conf.tmpl",
@@ -19158,6 +19154,7 @@
           "hooks/target/etc/rsyslog.d/38-timeshift.conf.tmpl",
           "hooks/target/etc/rsyslog.d/39-security-scanners.conf.tmpl",
           "hooks/target/etc/rsyslog.d/40-nftables.conf.tmpl",
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/57-crowdsec-logs.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/58-native-logs.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/59-log-layout.conf.tmpl",
@@ -19301,6 +19298,7 @@
           "hooks/target/etc/rsyslog.d/38-timeshift.conf.tmpl",
           "hooks/target/etc/rsyslog.d/39-security-scanners.conf.tmpl",
           "hooks/target/etc/rsyslog.d/40-nftables.conf.tmpl",
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
           "hooks/target/etc/systemd/common/system/boot-log.service.tmpl",
           "hooks/target/etc/tmpfiles.d/common/57-crowdsec-logs.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/58-native-logs.conf.tmpl",
@@ -19462,6 +19460,40 @@
       ],
       "syntax": "consumer-defined-validated-scalar-or-block",
       "token": "__INSTALLER_LOG_KERNEL_FILE__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
+          "hooks/target/etc/tmpfiles.d/common/59-log-layout.conf.tmpl",
+          "hooks/target/usr/local/libexec/common/debugsys.py.tmpl",
+          "hooks/target/usr/local/libexec/common/log-layout.tmpl",
+          "hooks/target/usr/local/libexec/common/rsyslog-size-rotate.tmpl",
+          "scripts/desktop/components/logging.sh.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "INSTALLER_LOG_LABWC_FILE",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "desktop-late",
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__INSTALLER_LOG_LABWC_FILE__"
     },
     {
       "consumer": {
@@ -19756,6 +19788,7 @@
           "hooks/target/etc/rsyslog.d/38-timeshift.conf.tmpl",
           "hooks/target/etc/rsyslog.d/39-security-scanners.conf.tmpl",
           "hooks/target/etc/rsyslog.d/40-nftables.conf.tmpl",
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/common/59-log-layout.conf.tmpl"
         ]
       },
@@ -20335,6 +20368,7 @@
           "hooks/target/etc/rsyslog.d/18-app-veth.conf.tmpl",
           "hooks/target/etc/rsyslog.d/19-power.conf.tmpl",
           "hooks/target/etc/rsyslog.d/21-apps.conf.tmpl",
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
           "hooks/target/etc/rsyslog.d/44-components.conf.tmpl"
         ]
       },
@@ -20377,6 +20411,7 @@
           "hooks/target/etc/rsyslog.d/38-timeshift.conf.tmpl",
           "hooks/target/etc/rsyslog.d/39-security-scanners.conf.tmpl",
           "hooks/target/etc/rsyslog.d/40-nftables.conf.tmpl",
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
           "hooks/target/etc/rsyslog.d/44-components.conf.tmpl",
           "hooks/target/etc/rsyslog.d/server/20-server-security.conf.tmpl",
           "hooks/target/etc/rsyslog.d/server/rsyslog.conf.tmpl",
@@ -23594,11 +23629,13 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/skel-base/.profile",
+        "module": "hooks/target/etc/apparmor.d/desktop/desktop-wrappers.tmpl",
         "source_members": [
+          "hooks/target/etc/apparmor.d/desktop/desktop-wrappers.tmpl",
           "hooks/target/etc/skel-base/.profile",
           "hooks/target/etc/skel-server/.profile",
           "hooks/target/usr/local/bin/server/codex.tmpl",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "hooks/target/usr/local/libexec/server/ci-runners-control",
           "hooks/target/usr/local/sbin/common/account-create",
           "scripts/common/filen-install.py",
@@ -23952,6 +23989,7 @@
           "hooks/target/usr/local/lib/desktop/python3/dist-packages/labwc_managed_app/project_identity.py",
           "hooks/target/usr/local/libexec/common/codex-app-server-wait-ready",
           "hooks/target/usr/local/libexec/common/debugsys.py.tmpl",
+          "hooks/target/usr/local/libexec/common/xfs-healer-allowlist",
           "hooks/target/usr/local/libexec/desktop/labwc-admin-action-worker",
           "hooks/target/usr/local/share/common/doc/git/README.md.tmpl",
           "hooks/target/usr/local/share/desktop/labwc-help/articles/network.sharing.json",
@@ -24154,7 +24192,6 @@
           "hooks/target/usr/local/lib/common/perl5/site_perl/timeshift/TimeshiftManaged/GrubRefresh.pm",
           "hooks/target/usr/local/lib/common/perl5/site_perl/whisper/WhisperMode/Memory.pm",
           "hooks/target/usr/local/lib/common/perl5/site_perl/zram-writeback/Zram/Config/Schema.pm",
-          "hooks/target/usr/local/lib/common/perl5/site_perl/zram-writeback/Zram/Setup/Device.pm",
           "hooks/target/usr/local/lib/common/python3/dist-packages/gitbuild/core.py",
           "hooks/target/usr/local/lib/common/python3/dist-packages/gitbuild/worker.py.tmpl",
           "hooks/target/usr/local/lib/common/python3/dist-packages/key_manager/core.py",
@@ -24213,7 +24250,7 @@
           "hooks/target/usr/local/sbin/common/fwops-mode",
           "hooks/target/usr/local/sbin/desktop/labwc-notify.tmpl",
           "scripts/common/scx-scheds.sh",
-          "scripts/common/source.sh",
+          "scripts/common/system-foundation.sh",
           "scripts/desktop/components/artifacts-identities.sh",
           "scripts/desktop/components/core-renderers.sh.tmpl",
           "scripts/desktop/components/desktop-helpers.sh",
@@ -25098,7 +25135,6 @@
           "hooks/target/etc/skel-desktop/.config/git/config",
           "hooks/target/etc/skel-desktop/.config/systemd/user/labwc-output-watch.service",
           "hooks/target/etc/skel-desktop/.config/systemd/user/labwc-plans.service",
-          "hooks/target/etc/skel-desktop/.config/systemd/user/labwc-sync-application-launchers.path",
           "hooks/target/etc/skel-desktop/.config/systemd/user/labwc-wlsunset-apply.path",
           "hooks/target/etc/skel-desktop/.config/systemd/user/obsidian-git-sync.service",
           "hooks/target/etc/skel-desktop/.profile",
@@ -25717,10 +25753,12 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/initramfs-tools/hooks/tpm2-cryptroot",
+        "module": "hooks/target/etc/apparmor.d/desktop/desktop-wrappers.tmpl",
         "source_members": [
+          "hooks/target/etc/apparmor.d/desktop/desktop-wrappers.tmpl",
           "hooks/target/etc/initramfs-tools/hooks/tpm2-cryptroot",
           "hooks/target/usr/local/libexec/common/tpm2-policy-check",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "scripts/desktop/android-platform-tools.sh",
           "scripts/desktop/digital-assets.sh",
           "scripts/desktop/samloader.sh",
@@ -26529,6 +26567,8 @@
           "hooks/target/usr/local/lib/common/perl5/site_perl/apt-repo-local/APTRepoLocal/Servicing/Repository.pm",
           "hooks/target/usr/local/lib/common/perl5/site_perl/timeshift/TimeshiftManaged/Command.pm",
           "hooks/target/usr/local/lib/common/perl5/site_perl/whisper/WhisperMode/Systemd.pm",
+          "hooks/target/usr/local/lib/common/perl5/site_perl/zram-writeback/Zram/Setup/BackingDevice.pm",
+          "hooks/target/usr/local/lib/common/perl5/site_perl/zram-writeback/Zram/Setup/Device.pm",
           "hooks/target/usr/local/lib/common/perl5/site_perl/zram-writeback/Zram/Setup/Mapper.pm",
           "hooks/target/usr/local/lib/desktop/perl5/site_perl/ai-copilots/AICopilots/ModelInstallRoot.pm",
           "hooks/target/usr/local/lib/desktop/perl5/site_perl/ai-copilots/AICopilots/Runtime.pm.tmpl",
@@ -26546,6 +26586,7 @@
           "hooks/target/usr/local/libexec/common/installer-artifact-fetch",
           "hooks/target/usr/local/libexec/common/network-run",
           "hooks/target/usr/local/libexec/common/timeshift-snapshot",
+          "hooks/target/usr/local/libexec/common/zram-controller.tmpl",
           "hooks/target/usr/local/libexec/common/zram-device-setup.tmpl",
           "hooks/target/usr/local/libexec/common/zram-writeback.tmpl",
           "hooks/target/usr/local/libexec/desktop/apparmor-generate-rules",
@@ -26887,6 +26928,7 @@
           "hooks/target/usr/local/libexec/common/aptly-publishing",
           "hooks/target/usr/local/libexec/common/incus-host",
           "hooks/target/usr/local/libexec/common/obs-publishing",
+          "hooks/target/usr/local/libexec/common/xfs-healer-allowlist",
           "hooks/target/usr/local/libexec/desktop/labwc-admin-action-worker",
           "hooks/target/usr/local/libexec/desktop/podman-devops-host",
           "hooks/target/usr/local/libexec/server/installer-serverctl.py.tmpl",
@@ -26957,7 +26999,6 @@
           "hooks/target/etc/systemd/common/system/hardware-tuning.service.tmpl",
           "hooks/target/etc/systemd/common/system/tmpfs-pre-clean.service.tmpl",
           "hooks/target/etc/systemd/common/system/wpa_supplicant.service.d/override.conf",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl",
           "hooks/target/etc/zram-writeback/policy.conf.tmpl",
           "hooks/target/usr/libexec/install-tools/bootprofile-apply.tmpl",
           "hooks/target/usr/libexec/install-tools/secure-boot-tool.tmpl",
@@ -27709,6 +27750,7 @@
           "hooks/target/etc/tmpfiles.d/server/59-server-logs.conf.tmpl",
           "hooks/target/etc/wpa_supplicant/wpa_supplicant.conf",
           "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+          "hooks/target/etc/zram-writeback/setup.conf.tmpl",
           "hooks/target/usr/libexec/install-tools/bootprofile-apply.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-bluetooth.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-external-drives.tmpl",
@@ -27813,8 +27855,10 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/usr/local/sbin/common/account-create",
+        "module": "hooks/target/etc/apparmor.d/desktop/desktop-wrappers.tmpl",
         "source_members": [
+          "hooks/target/etc/apparmor.d/desktop/desktop-wrappers.tmpl",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "hooks/target/usr/local/sbin/common/account-create",
           "scripts/common/filen-install.py",
           "scripts/common/filen.sh",
@@ -29671,6 +29715,7 @@
           "scripts/firstboot/assets/var/lib/firstboot/bin/secondboot-cleanup",
           "scripts/late/network-sharing.py",
           "scripts/late/software.sh.tmpl",
+          "scripts/late/storage-maintenance.sh",
           "scripts/server/setup.py.tmpl"
         ]
       },
@@ -30518,8 +30563,7 @@
           "hooks/target/etc/systemd/common/system/nvidia-tuning-policy.service",
           "hooks/target/etc/systemd/common/system/scx.service.d/50-sched-ext.conf",
           "hooks/target/etc/systemd/common/system/scx_loader.service.d/50-sched-ext.conf",
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl",
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
           "hooks/target/etc/systemd/desktop/system/labwc-apparmor-policy@.service",
           "hooks/target/etc/systemd/desktop/system/labwc-thinkpad-hotkeys.service",
           "hooks/target/etc/zram-writeback/policy.conf.tmpl",
@@ -30833,6 +30877,7 @@
           "hooks/target/usr/local/libexec/desktop/labwc-debug-session",
           "hooks/target/usr/local/libexec/desktop/labwc-output-watch",
           "hooks/target/usr/local/libexec/desktop/labwc-session-check",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "hooks/target/usr/local/libexec/server/ci-github-job-start.sh.tmpl",
           "hooks/target/usr/local/libexec/server/ci-runners-control",
           "hooks/target/usr/local/sbin/common/account-create",
@@ -30843,6 +30888,7 @@
           "scripts/common/hardware-tuning.sh",
           "scripts/common/scx-scheds.sh",
           "scripts/common/snander-install.py.tmpl",
+          "scripts/common/system-foundation.sh",
           "scripts/desktop/android-platform-tools.sh",
           "scripts/desktop/appearance-setup.py",
           "scripts/desktop/calendar-install.py",
@@ -30968,6 +31014,7 @@
           "hooks/target/usr/local/libexec/common/apt-refresh-lists.tmpl",
           "hooks/target/usr/local/libexec/common/swap-fallback-setup.tmpl",
           "hooks/target/usr/local/libexec/desktop/labwc-hyprpolkit-agent",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "scripts/firstboot/assets/etc/apparmor.d/firstboot.tmpl"
         ]
       },
@@ -31116,6 +31163,7 @@
           "hooks/target/usr/local/lib/common/hardware_tuning/nvidia.py",
           "hooks/target/usr/local/libexec/common/debugsys.py.tmpl",
           "hooks/target/usr/local/libexec/common/tpm2-policy-check",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "scripts/desktop/components/desktop-helpers.sh",
           "scripts/desktop/xwayland.sh",
           "scripts/firstboot/assets/etc/apparmor.d/firstboot.tmpl",
@@ -31320,6 +31368,7 @@
           "hooks/target/usr/local/libexec/common/debugsys.py.tmpl",
           "hooks/target/usr/local/libexec/common/swap-fallback-setup.tmpl",
           "hooks/target/usr/local/libexec/common/tmpfs-pre-clean.tmpl",
+          "hooks/target/usr/local/libexec/common/zram-controller.tmpl",
           "hooks/target/usr/local/libexec/common/zram-writeback.tmpl",
           "hooks/target/usr/local/libexec/desktop/bluetooth-controller-init",
           "hooks/target/usr/local/libexec/desktop/labwc-ai-llama-server",
@@ -31470,6 +31519,7 @@
           "hooks/target/etc/rsyslog.d/38-timeshift.conf.tmpl",
           "hooks/target/etc/rsyslog.d/39-security-scanners.conf.tmpl",
           "hooks/target/etc/rsyslog.d/40-nftables.conf.tmpl",
+          "hooks/target/etc/rsyslog.d/43-labwc.conf.tmpl",
           "hooks/target/etc/rsyslog.d/44-components.conf.tmpl",
           "hooks/target/etc/rsyslog.d/server/20-server-security.conf.tmpl",
           "hooks/target/etc/rsyslog.d/server/rsyslog.conf.tmpl",
@@ -31552,6 +31602,7 @@
           "hooks/target/etc/systemd/common/system/timeshift-monthly.service",
           "hooks/target/etc/systemd/common/system/timeshift-weekly.service",
           "hooks/target/etc/systemd/common/system/wifi-firstboot.service",
+          "hooks/target/etc/systemd/common/system/xfs_healer@.service.d/20-managed-mounts.conf",
           "hooks/target/etc/systemd/desktop/system/bluetooth-controller-init.service",
           "hooks/target/etc/systemd/desktop/system/fruux-firstboot.service.tmpl",
           "hooks/target/etc/systemd/desktop/system/incus-desktop-ui-check.service",
@@ -31691,6 +31742,7 @@
           "scripts/late/devops/codex-appserver.sh",
           "scripts/late/network-sharing.py",
           "scripts/late/software.sh.tmpl",
+          "scripts/late/storage-maintenance.sh",
           "scripts/late/tor-browser.sh",
           "scripts/late/whisper.sh",
           "scripts/server/setup.py.tmpl"
@@ -31814,6 +31866,7 @@
           "hooks/target/usr/local/libexec/common/debugsys.py.tmpl",
           "hooks/target/usr/local/libexec/common/swap-fallback-setup.tmpl",
           "hooks/target/usr/local/libexec/common/tmpfs-pre-clean.tmpl",
+          "hooks/target/usr/local/libexec/common/zram-controller.tmpl",
           "hooks/target/usr/local/libexec/common/zram-writeback.tmpl",
           "hooks/target/usr/local/libexec/desktop/bluetooth-controller-init",
           "hooks/target/usr/local/libexec/desktop/labwc-ai-llama-server",
@@ -32285,7 +32338,6 @@
           "hooks/target/etc/apparmor.d/server/gitbuild",
           "hooks/target/etc/grub.d/40_custom.tmpl",
           "hooks/target/etc/skel-desktop/.config/systemd/user/crystal-dock.service",
-          "hooks/target/etc/skel-desktop/.config/systemd/user/labwc-sync-application-launchers.path",
           "hooks/target/etc/skel-desktop/.profile",
           "hooks/target/etc/skel-desktop/.zshenv",
           "hooks/target/etc/systemd/desktop/system/labwc-system-desktop-overrides.service",
@@ -32456,6 +32508,7 @@
           "hooks/target/usr/local/libexec/common/network-wifi-configure",
           "hooks/target/usr/local/libexec/common/nvidia-tuning-policy",
           "hooks/target/usr/local/libexec/common/tpm2-policy-check",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "hooks/target/usr/local/libexec/server/ci-runners-control",
           "hooks/target/usr/local/sbin/common/account-create",
           "hooks/target/usr/local/sbin/common/fwops-mode",
@@ -33053,7 +33106,6 @@
           "hooks/target/etc/skel-desktop/.config/nano/nanorc",
           "hooks/target/etc/skel-desktop/.config/retroarch/retroarch.cfg",
           "hooks/target/etc/skel-desktop/.config/systemd/user/crystal-dock.service",
-          "hooks/target/etc/skel-desktop/.config/systemd/user/labwc-sync-application-launchers.path",
           "hooks/target/etc/skel-desktop/.config/xournalpp/settings.xml.tmpl",
           "hooks/target/etc/skel-desktop/.profile",
           "hooks/target/etc/skel-desktop/.zshenv",
@@ -33300,7 +33352,6 @@
           "hooks/target/etc/systemd/desktop/user/labwc-gvfs-volume-monitor.service",
           "hooks/target/etc/systemd/desktop/user/labwc-lock.service",
           "hooks/target/etc/systemd/desktop/user/llama-whisper-guard.service",
-          "hooks/target/etc/systemd/desktop/user/mako.service.d/10-labwc-session.conf",
           "hooks/target/etc/systemd/desktop/user/thunar.service.d/50-labwc-session.conf",
           "hooks/target/etc/udev/rules.d/81-labwc-thinkpad-backlight.rules",
           "hooks/target/etc/udev/rules.d/85-wifi-regdom.rules",
@@ -33519,6 +33570,7 @@
           "hooks/target/usr/local/libexec/common/timeshift-snapshot",
           "hooks/target/usr/local/libexec/common/tmpfs-pre-clean.tmpl",
           "hooks/target/usr/local/libexec/common/tpm2-policy-check",
+          "hooks/target/usr/local/libexec/common/zram-controller.tmpl",
           "hooks/target/usr/local/libexec/common/zram-device-setup.tmpl",
           "hooks/target/usr/local/libexec/common/zram-writeback.tmpl",
           "hooks/target/usr/local/libexec/desktop/app-veth-podman",
@@ -33968,6 +34020,7 @@
           "hooks/target/etc/systemd/common/system/journal-sealing.service",
           "hooks/target/etc/systemd/common/system/network-wifi-carrier@.service",
           "hooks/target/etc/systemd/common/system/systemd-creds.socket.d/10-encrypted-only.conf",
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
           "hooks/target/etc/systemd/desktop/system/labwc-apparmor-boot-recover.service",
           "hooks/target/etc/systemd/desktop/system/labwc-system-desktop-overrides.service",
           "hooks/target/etc/systemd/desktop/system/mullvad-daemon.service.d/20-dns.conf",
@@ -33981,11 +34034,14 @@
           "hooks/target/etc/tmpfiles.d/common/62-fail2ban.conf.tmpl",
           "hooks/target/etc/tmpfiles.d/desktop/51-mullvad-version-cache.conf",
           "hooks/target/etc/tmpfiles.d/desktop/70-nvidia-vram.conf",
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+          "hooks/target/etc/zram-writeback/setup.conf.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-health-notify.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-qbittorrent",
           "hooks/target/usr/local/lib/common/perl5/site_perl/filen/FilenSync/Daemon.pm",
           "hooks/target/usr/local/lib/common/perl5/site_perl/runtime/Managed/PolicyLock.pm",
           "hooks/target/usr/local/lib/common/perl5/site_perl/timeshift/TimeshiftManaged/Snapshot.pm",
+          "hooks/target/usr/local/lib/common/perl5/site_perl/zram-writeback/Zram/Config/Schema.pm",
           "hooks/target/usr/local/lib/common/python3/dist-packages/gitbuild/worker.py.tmpl",
           "hooks/target/usr/local/lib/desktop/perl5/site_perl/ai-copilots/AICopilots/ModelInstallRoot.pm",
           "hooks/target/usr/local/lib/desktop/perl5/site_perl/labwc-security-action/LabwcSecurityAction/AppArmor.pm.tmpl",
@@ -34070,6 +34126,7 @@
           "hooks/target/usr/local/bin/desktop/labwc-health-notify.tmpl",
           "hooks/target/usr/local/libexec/common/debugsys.py.tmpl",
           "hooks/target/usr/local/libexec/common/journal-sealing",
+          "hooks/target/usr/local/libexec/desktop/labwc-wrap-desktop-files",
           "scripts/firstboot/02-collect.sh.tmpl",
           "scripts/firstboot/assets/etc/apparmor.d/firstboot.tmpl"
         ]
@@ -36464,10 +36521,6 @@
         "module": "hooks/target/etc/app-veth.nft.tmpl",
         "source_members": [
           "hooks/target/etc/app-veth.nft.tmpl",
-          "hooks/target/etc/labwc/3proxy/chromium.conf.tmpl",
-          "hooks/target/etc/labwc/3proxy/microsoft-edge.conf.tmpl",
-          "hooks/target/etc/labwc/3proxy/mullvad-browser.conf.tmpl",
-          "hooks/target/etc/labwc/3proxy/vivaldi.conf.tmpl",
           "hooks/target/etc/nftables/desktop/profiles/baseline.yml.tmpl",
           "hooks/target/etc/nftables/desktop/profiles/desktop.yml.tmpl"
         ]
@@ -43404,10 +43457,8 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
+        "module": "hooks/target/etc/zram-writeback/setup.conf.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl",
           "hooks/target/etc/zram-writeback/setup.conf.tmpl"
         ]
       },
@@ -43518,62 +43569,6 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-        "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl"
-        ]
-      },
-      "default_policy": "fail-closed",
-      "encoding": "UTF-8",
-      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
-      "literal_members": [],
-      "must_be_absent_from_final_target": true,
-      "name": "INSTALLER_ZRAM_COLD_TIER_INTERVAL",
-      "namespace": "SCALAR",
-      "owner": {
-        "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-        "phase": "target-asset"
-      },
-      "producer_map": "typed consumer contract",
-      "publication_kind": "template",
-      "required": true,
-      "source_family": [
-        "target-asset"
-      ],
-      "syntax": "consumer-defined-validated-scalar-or-block",
-      "token": "__INSTALLER_ZRAM_COLD_TIER_INTERVAL__"
-    },
-    {
-      "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-        "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl"
-        ]
-      },
-      "default_policy": "fail-closed",
-      "encoding": "UTF-8",
-      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
-      "literal_members": [],
-      "must_be_absent_from_final_target": true,
-      "name": "INSTALLER_ZRAM_COLD_TIER_RANDOMIZED_DELAY",
-      "namespace": "SCALAR",
-      "owner": {
-        "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-        "phase": "target-asset"
-      },
-      "producer_map": "typed consumer contract",
-      "publication_kind": "template",
-      "required": true,
-      "source_family": [
-        "target-asset"
-      ],
-      "syntax": "consumer-defined-validated-scalar-or-block",
-      "token": "__INSTALLER_ZRAM_COLD_TIER_RANDOMIZED_DELAY__"
-    },
-    {
-      "consumer": {
         "module": "hooks/target/etc/zram-writeback/setup.conf.tmpl",
         "source_members": [
           "hooks/target/etc/zram-writeback/setup.conf.tmpl"
@@ -43658,62 +43653,6 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl",
-        "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl"
-        ]
-      },
-      "default_policy": "fail-closed",
-      "encoding": "UTF-8",
-      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
-      "literal_members": [],
-      "must_be_absent_from_final_target": true,
-      "name": "INSTALLER_ZRAM_IDLE_WRITEBACK_INTERVAL",
-      "namespace": "SCALAR",
-      "owner": {
-        "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl",
-        "phase": "target-asset"
-      },
-      "producer_map": "typed consumer contract",
-      "publication_kind": "template",
-      "required": true,
-      "source_family": [
-        "target-asset"
-      ],
-      "syntax": "consumer-defined-validated-scalar-or-block",
-      "token": "__INSTALLER_ZRAM_IDLE_WRITEBACK_INTERVAL__"
-    },
-    {
-      "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl",
-        "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl"
-        ]
-      },
-      "default_policy": "fail-closed",
-      "encoding": "UTF-8",
-      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
-      "literal_members": [],
-      "must_be_absent_from_final_target": true,
-      "name": "INSTALLER_ZRAM_IDLE_WRITEBACK_RANDOMIZED_DELAY",
-      "namespace": "SCALAR",
-      "owner": {
-        "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl",
-        "phase": "target-asset"
-      },
-      "producer_map": "typed consumer contract",
-      "publication_kind": "template",
-      "required": true,
-      "source_family": [
-        "target-asset"
-      ],
-      "syntax": "consumer-defined-validated-scalar-or-block",
-      "token": "__INSTALLER_ZRAM_IDLE_WRITEBACK_RANDOMIZED_DELAY__"
-    },
-    {
-      "consumer": {
         "module": "hooks/target/etc/zram-writeback/setup.conf.tmpl",
         "source_members": [
           "hooks/target/etc/zram-writeback/setup.conf.tmpl"
@@ -43770,39 +43709,9 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
-        ]
-      },
-      "default_policy": "fail-closed",
-      "encoding": "UTF-8",
-      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
-      "literal_members": [],
-      "must_be_absent_from_final_target": true,
-      "name": "INSTALLER_ZRAM_MAINTENANCE_IO_WRITE_BANDWIDTH_MAX",
-      "namespace": "SCALAR",
-      "owner": {
-        "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-        "phase": "target-asset"
-      },
-      "producer_map": "typed consumer contract",
-      "publication_kind": "template",
-      "required": true,
-      "source_family": [
-        "target-asset"
-      ],
-      "syntax": "consumer-defined-validated-scalar-or-block",
-      "token": "__INSTALLER_ZRAM_MAINTENANCE_IO_WRITE_BANDWIDTH_MAX__"
-    },
-    {
-      "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-        "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -43828,10 +43737,9 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -44025,10 +43933,9 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl",
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
           "hooks/target/etc/zram-writeback/setup.conf.tmpl"
         ]
       },
@@ -44055,12 +43962,9 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -44072,7 +43976,7 @@
       "namespace": "SCALAR",
       "owner": {
         "function": "typed-consumer",
-        "module": "hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "phase": "target-asset"
       },
       "producer_map": "typed consumer contract",
@@ -44086,10 +43990,9 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl"
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl"
         ]
       },
       "default_policy": "fail-closed",
@@ -44115,10 +44018,9 @@
     },
     {
       "consumer": {
-        "module": "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
+        "module": "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
         "source_members": [
-          "hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl",
-          "hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl",
+          "hooks/target/etc/systemd/common/system/zram-controller.service.tmpl",
           "hooks/target/etc/zram-writeback/setup.conf.tmpl"
         ]
       },
@@ -105778,6 +105680,62 @@
       "final_assertion": "forbidden installer marker absent from every project-owned final target file",
       "literal_members": [],
       "must_be_absent_from_final_target": true,
+      "name": "ZRAM_COMPACT_COOLDOWN_SECONDS",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_COMPACT_COOLDOWN_SECONDS__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_COMPACT_FREEABLE_RATIO_PERCENT",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_COMPACT_FREEABLE_RATIO_PERCENT__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
       "name": "ZRAM_COMPRESSED_WRITEBACK",
       "namespace": "SCALAR",
       "owner": {
@@ -105834,6 +105792,90 @@
       "final_assertion": "forbidden installer marker absent from every project-owned final target file",
       "literal_members": [],
       "must_be_absent_from_final_target": true,
+      "name": "ZRAM_CPU_PSI_ENABLE",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_CPU_PSI_ENABLE__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_CPU_PSI_FULL_AVG10_THRESHOLD",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_CPU_PSI_FULL_AVG10_THRESHOLD__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_CPU_PSI_SOME_AVG10_THRESHOLD",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_CPU_PSI_SOME_AVG10_THRESHOLD__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
       "name": "ZRAM_DAEMON_EMERGENCY_COOLDOWN_SEC",
       "namespace": "SCALAR",
       "owner": {
@@ -105877,6 +105919,146 @@
       ],
       "syntax": "consumer-defined-validated-scalar-or-block",
       "token": "__ZRAM_DAEMON_ENABLE__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_DAEMON_ENTRY_DWELL_SEC",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_DAEMON_ENTRY_DWELL_SEC__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_DAEMON_JITTER_PERCENT",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_DAEMON_JITTER_PERCENT__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_DAEMON_MIN_DWELL_SEC",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_DAEMON_MIN_DWELL_SEC__"
     },
     {
       "consumer": {
@@ -106310,6 +106492,34 @@
       "final_assertion": "forbidden installer marker absent from every project-owned final target file",
       "literal_members": [],
       "must_be_absent_from_final_target": true,
+      "name": "ZRAM_HEALTH_GATE",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_HEALTH_GATE__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
       "name": "ZRAM_HOT_AGE_SEC",
       "namespace": "SCALAR",
       "owner": {
@@ -106381,6 +106591,34 @@
       ],
       "syntax": "consumer-defined-validated-scalar-or-block",
       "token": "__ZRAM_IDLE_WRITEBACK_ENABLE__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_INTEGRITY_REQUIRED",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_INTEGRITY_REQUIRED__"
     },
     {
       "consumer": {
@@ -106590,6 +106828,34 @@
       "final_assertion": "forbidden installer marker absent from every project-owned final target file",
       "literal_members": [],
       "must_be_absent_from_final_target": true,
+      "name": "ZRAM_LIFETIME_WRITEBACK_LIMIT",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_LIFETIME_WRITEBACK_LIMIT__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
       "name": "ZRAM_LOCK_FILE",
       "namespace": "SCALAR",
       "owner": {
@@ -106758,6 +107024,34 @@
       "final_assertion": "forbidden installer marker absent from every project-owned final target file",
       "literal_members": [],
       "must_be_absent_from_final_target": true,
+      "name": "ZRAM_MEDIA_CLASS",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_MEDIA_CLASS__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
       "name": "ZRAM_MEM_LIMIT_PCT",
       "namespace": "SCALAR",
       "owner": {
@@ -106773,6 +107067,62 @@
       ],
       "syntax": "consumer-defined-validated-scalar-or-block",
       "token": "__ZRAM_MEM_LIMIT_PCT__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_MGLRU_OBSERVE",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_MGLRU_OBSERVE__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_MGLRU_TTL_POLICY",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_MGLRU_TTL_POLICY__"
     },
     {
       "consumer": {
@@ -107025,6 +107375,34 @@
       ],
       "syntax": "consumer-defined-validated-scalar-or-block",
       "token": "__ZRAM_PRESSURE_WORK_MAX_PAGES__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_ROLLING_WRITEBACK_LIMIT",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_ROLLING_WRITEBACK_LIMIT__"
     },
     {
       "consumer": {
@@ -107794,6 +108172,90 @@
       "final_assertion": "forbidden installer marker absent from every project-owned final target file",
       "literal_members": [],
       "must_be_absent_from_final_target": true,
+      "name": "ZRAM_WORKING_SET_ACTIVATE_SUPPRESS_PERCENT",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_WORKING_SET_ACTIVATE_SUPPRESS_PERCENT__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_WORKING_SET_MINIMUM_AGE_SEC",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_WORKING_SET_MINIMUM_AGE_SEC__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
+      "name": "ZRAM_WORKING_SET_REFAULT_SUPPRESS_PERCENT",
+      "namespace": "SCALAR",
+      "owner": {
+        "function": "typed-consumer",
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "phase": "target-asset"
+      },
+      "producer_map": "typed consumer contract",
+      "publication_kind": "template",
+      "required": true,
+      "source_family": [
+        "target-asset"
+      ],
+      "syntax": "consumer-defined-validated-scalar-or-block",
+      "token": "__ZRAM_WORKING_SET_REFAULT_SUPPRESS_PERCENT__"
+    },
+    {
+      "consumer": {
+        "module": "hooks/target/etc/zram-writeback/policy.conf.tmpl",
+        "source_members": [
+          "hooks/target/etc/zram-writeback/policy.conf.tmpl"
+        ]
+      },
+      "default_policy": "fail-closed",
+      "encoding": "UTF-8",
+      "final_assertion": "forbidden installer marker absent from every project-owned final target file",
+      "literal_members": [],
+      "must_be_absent_from_final_target": true,
       "name": "ZRAM_WRITEBACK_BATCH_SIZE_ADAPTIVE",
       "namespace": "SCALAR",
       "owner": {
@@ -108349,8 +108811,10 @@
         "source_members": [
           "hooks/target/usr/local/bin/common/gitops",
           "hooks/target/usr/local/bin/desktop/browser-devtools",
+          "hooks/target/usr/local/bin/desktop/labwc-download-files.py",
           "hooks/target/usr/local/bin/desktop/labwc-focuswriter-import",
           "hooks/target/usr/local/bin/desktop/labwc-main-menu.tmpl",
+          "hooks/target/usr/local/bin/desktop/labwc-telegram-fetch.py",
           "hooks/target/usr/local/bin/desktop/labwc-wlsunset",
           "hooks/target/usr/local/libexec/common/apt-repo-local.tmpl",
           "hooks/target/usr/local/libexec/common/crowdsec-bouncer-verify",
@@ -108525,6 +108989,7 @@
           "hooks/target/usr/local/bin/desktop/labwc-bluetooth.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-capture.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-digital-assets",
+          "hooks/target/usr/local/bin/desktop/labwc-download-files.py",
           "hooks/target/usr/local/bin/desktop/labwc-electron-app",
           "hooks/target/usr/local/bin/desktop/labwc-external-drives.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-focuswriter-import",
@@ -108535,6 +109000,7 @@
           "hooks/target/usr/local/bin/desktop/labwc-network-control-menu",
           "hooks/target/usr/local/bin/desktop/labwc-podman-menu",
           "hooks/target/usr/local/bin/desktop/labwc-system-menu-action",
+          "hooks/target/usr/local/bin/desktop/labwc-telegram-fetch.py",
           "hooks/target/usr/local/bin/desktop/labwc-wayland-app",
           "hooks/target/usr/local/bin/desktop/labwc-wayland-compat-app",
           "hooks/target/usr/local/bin/desktop/labwc-wayscriber-config",
@@ -108840,11 +109306,13 @@
           "hooks/target/etc/apparmor.d/desktop/desktop-wrappers.tmpl",
           "hooks/target/etc/apparmor.d/desktop/zoom-discord-compat.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-app",
+          "hooks/target/usr/local/bin/desktop/labwc-download-files.py",
           "hooks/target/usr/local/bin/desktop/labwc-electron-app",
           "hooks/target/usr/local/bin/desktop/labwc-firewall-action",
           "hooks/target/usr/local/bin/desktop/labwc-fuzzel.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-greeter-power",
           "hooks/target/usr/local/bin/desktop/labwc-qbittorrent",
+          "hooks/target/usr/local/bin/desktop/labwc-telegram-fetch.py",
           "hooks/target/usr/local/bin/desktop/labwc-wayland-app",
           "hooks/target/usr/local/bin/desktop/labwc-wayland-compat-app",
           "hooks/target/usr/local/lib/common/hardware_tuning/broker.py",
@@ -108996,6 +109464,7 @@
           "hooks/target/usr/local/bin/desktop/labwc-computer-management",
           "hooks/target/usr/local/bin/desktop/labwc-desktop-appearance",
           "hooks/target/usr/local/bin/desktop/labwc-digital-assets",
+          "hooks/target/usr/local/bin/desktop/labwc-download-files.py",
           "hooks/target/usr/local/bin/desktop/labwc-external-drives.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-focuswriter-import",
           "hooks/target/usr/local/bin/desktop/labwc-freerdp-askpass",
@@ -109012,6 +109481,8 @@
           "hooks/target/usr/local/bin/desktop/labwc-run",
           "hooks/target/usr/local/bin/desktop/labwc-sync-application-launchers.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-system-menu-action",
+          "hooks/target/usr/local/bin/desktop/labwc-telegram-fetch.py",
+          "hooks/target/usr/local/bin/desktop/labwc-torrent-download.py",
           "hooks/target/usr/local/bin/desktop/labwc-wayscriber-config",
           "hooks/target/usr/local/bin/desktop/labwc-wayscriber-toggle",
           "hooks/target/usr/local/bin/desktop/labwc-wlsunset",
@@ -109187,6 +109658,7 @@
           "hooks/target/usr/local/bin/desktop/labwc-computer-management",
           "hooks/target/usr/local/bin/desktop/labwc-desktop-appearance",
           "hooks/target/usr/local/bin/desktop/labwc-digital-assets",
+          "hooks/target/usr/local/bin/desktop/labwc-download-files.py",
           "hooks/target/usr/local/bin/desktop/labwc-external-drives.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-focuswriter-import",
           "hooks/target/usr/local/bin/desktop/labwc-freerdp-askpass",
@@ -109203,6 +109675,8 @@
           "hooks/target/usr/local/bin/desktop/labwc-run",
           "hooks/target/usr/local/bin/desktop/labwc-sync-application-launchers.tmpl",
           "hooks/target/usr/local/bin/desktop/labwc-system-menu-action",
+          "hooks/target/usr/local/bin/desktop/labwc-telegram-fetch.py",
+          "hooks/target/usr/local/bin/desktop/labwc-torrent-download.py",
           "hooks/target/usr/local/bin/desktop/labwc-wayscriber-config",
           "hooks/target/usr/local/bin/desktop/labwc-wayscriber-toggle",
           "hooks/target/usr/local/bin/desktop/labwc-wlsunset",
@@ -109452,7 +109926,7 @@
     }
   ],
   "format": 2,
-  "source_fingerprint": "08ad2d01e17f8d11d2d1eeba1e1985109a14e1467c52a26278195da332910ee0",
+  "source_fingerprint": "45ac78ed6874ca58aa3c37a01e72893d362afa662c89e9d28e1a5b42e0aa1eba",
   "source_root": "d-i/debian",
   "token_grammar": "__[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*__ with exact closing delimiters",
   "version": "2026-11-17"

@@ -280,10 +280,7 @@ late_command_fetch_common_assets() {
   late_command_fetch_repo_file hooks/target/etc/systemd/common/system/apt-daily.service.d/override.conf.tmpl "$TMP_ENV_DIR/apt-daily.override.conf.tmpl" apt-daily.override.conf
   late_command_fetch_repo_file hooks/target/etc/sudoers.d/account.tmpl "$TMP_ENV_DIR/account.sudoers.tmpl" account.sudoers
   late_command_fetch_repo_file hooks/target/etc/systemd/common/system/zram-setup.service.tmpl "$TMP_ENV_DIR/zram-setup.service.tmpl" zram-setup.service
-  late_command_fetch_repo_file hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl "$TMP_ENV_DIR/zram-writeback.service.tmpl" zram-writeback.service
-  late_command_fetch_repo_file hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl "$TMP_ENV_DIR/zram-writebackd.service.tmpl" zram-writebackd.service
-  late_command_fetch_repo_file hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl "$TMP_ENV_DIR/zram-idle-writeback.timer.tmpl" zram-idle-writeback.timer
-  late_command_fetch_repo_file hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl "$TMP_ENV_DIR/zram-cold-tier.timer.tmpl" zram-cold-tier.timer
+  late_command_fetch_repo_file hooks/target/etc/systemd/common/system/zram-controller.service.tmpl "$TMP_ENV_DIR/zram-controller.service.tmpl" zram-controller.service
   late_command_fetch_repo_file hooks/target/etc/systemd/common/system/swap-fallback.service.tmpl "$TMP_ENV_DIR/swap-fallback.service.tmpl" swap-fallback.service
   late_command_fetch_repo_file hooks/target/usr/local/libexec/common/tmpfs-pre-clean.tmpl "$TMP_ENV_DIR/tmpfs-pre-clean.tmpl" tmpfs-pre-clean.tmpl
   late_command_fetch_repo_file hooks/target/etc/systemd/common/system/tmpfs-pre-clean.service.tmpl "$TMP_ENV_DIR/tmpfs-pre-clean.service.tmpl" tmpfs-pre-clean.service

@@ -36,6 +36,12 @@ writeback_max_pages_emergency = __ZRAM_WRITEBACK_MAX_PAGES_EMERGENCY__
 writeback_limit_enabled = __ZRAM_WRITEBACK_LIMIT_ENABLE__
 writeback_limit_percent = __ZRAM_WRITEBACK_LIMIT_PCT__
 daily_writeback_limit = __ZRAM_DAILY_WRITEBACK_LIMIT__
+rolling_writeback_limit = __ZRAM_ROLLING_WRITEBACK_LIMIT__
+lifetime_writeback_limit = __ZRAM_LIFETIME_WRITEBACK_LIMIT__
+media_class = __ZRAM_MEDIA_CLASS__
+health_gate = __ZRAM_HEALTH_GATE__
+integrity_required = __ZRAM_INTEGRITY_REQUIRED__
+integrity_state = unavailable
 # Linux 6.16+ accepts mixed page_index/page_indexes LOW-HIGH tokens per call.
 maintenance_page_indexes = __ZRAM_MAINTENANCE_PAGE_INDEXES__
 
@@ -50,6 +56,11 @@ batch_size_pressure = __ZRAM_IO_PSI_BATCH_SIZE_PRESSURE__
 batch_size_emergency = __ZRAM_IO_PSI_BATCH_SIZE_EMERGENCY__
 max_pages_pressure = __ZRAM_IO_PSI_MAX_PAGES_PRESSURE__
 max_pages_emergency = __ZRAM_IO_PSI_MAX_PAGES_EMERGENCY__
+
+[cpu_pressure]
+enabled = __ZRAM_CPU_PSI_ENABLE__
+some_avg10_min = __ZRAM_CPU_PSI_SOME_AVG10_THRESHOLD__
+full_avg10_min = __ZRAM_CPU_PSI_FULL_AVG10_THRESHOLD__
 
 [backing_crypto]
 cipher = __DMCRYPT_EPHEMERAL_CIPHER__
@@ -66,6 +77,8 @@ random_key_file = __DMCRYPT_RANDOM_KEY_FILE__
 # leaves tier 1 without an algorithm_params level setting.
 enabled = __ZRAM_COLD_TIER_RECOMPRESS_ENABLE__
 compact_after_actions = __ZRAM_COLD_TIER_COMPACT_ENABLE__
+compact_freeable_ratio_percent = __ZRAM_COMPACT_FREEABLE_RATIO_PERCENT__
+compact_cooldown_seconds = __ZRAM_COMPACT_COOLDOWN_SECONDS__
 
 [recompression_tier1]
 enabled = __ZRAM_TIER1_ENABLE__
@@ -132,8 +145,8 @@ emergency_work_max_pages = __ZRAM_EMERGENCY_WORK_MAX_PAGES__
 writeback_min_remaining_pages = __ZRAM_WRITEBACK_MIN_REMAINING_PAGES__
 
 [daemon]
-# Foreground systemd daemon for PSI-triggered pressure and emergency passes.
-# Normal idle/cold-tier maintenance remains timer-driven.
+# Foreground systemd controller for PSI-triggered pressure and bounded
+# idle/cold-tier maintenance. All policy mutations are serialized here.
 enabled = __ZRAM_DAEMON_ENABLE__
 psi_window_us = __ZRAM_DAEMON_PSI_WINDOW_US__
 psi_some_stall_us = __ZRAM_DAEMON_PSI_SOME_STALL_US__
@@ -142,6 +155,11 @@ poll_timeout_seconds = __ZRAM_DAEMON_POLL_TIMEOUT_SEC__
 pressure_cooldown_seconds = __ZRAM_DAEMON_PRESSURE_COOLDOWN_SEC__
 emergency_cooldown_seconds = __ZRAM_DAEMON_EMERGENCY_COOLDOWN_SEC__
 recovery_hysteresis_seconds = __ZRAM_DAEMON_RECOVERY_HYSTERESIS_SEC__
+fallback_sample_min_seconds = __ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC__
+fallback_sample_max_seconds = __ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC__
+entry_dwell_seconds = __ZRAM_DAEMON_ENTRY_DWELL_SEC__
+minimum_dwell_seconds = __ZRAM_DAEMON_MIN_DWELL_SEC__
+jitter_percent = __ZRAM_DAEMON_JITTER_PERCENT__
 
 [limits]
 writeback_batch_size_max = __ZRAM_WRITEBACK_BATCH_SIZE_MAX__
@@ -163,6 +181,18 @@ runtime_dir = __INSTALLER_PATH_DIR_RUN__/zram
 
 [runtime]
 lock_file = __ZRAM_LOCK_FILE__
+control_socket = __INSTALLER_PATH_DIR_RUN__/zram/controller.sock
+ledger_file = __INSTALLER_PATH_DIR_VAR_LIB__/zram-writeback/wear-ledger.state
+identity_file = __INSTALLER_PATH_DIR_VAR_LIB__/zram-writeback/backing.identity
 metrics_file =
 log_level = __ZRAM_LOG_LEVEL__
 dry_run = 0
+
+[working_set]
+refault_suppress_percent = __ZRAM_WORKING_SET_REFAULT_SUPPRESS_PERCENT__
+activate_suppress_percent = __ZRAM_WORKING_SET_ACTIVATE_SUPPRESS_PERCENT__
+minimum_age_seconds = __ZRAM_WORKING_SET_MINIMUM_AGE_SEC__
+
+[mglru]
+observe = __ZRAM_MGLRU_OBSERVE__
+ttl_policy = __ZRAM_MGLRU_TTL_POLICY__

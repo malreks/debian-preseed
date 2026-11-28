@@ -5,6 +5,7 @@ use warnings;
 
 use Exporter qw(import);
 use Zram::BackingDevice qw(backing_device_status);
+use Zram::Capabilities qw(capability_matrix);
 use Zram::Config qw(cfg);
 use Zram::Debugfs qw(block_state_available block_state_path);
 use Zram::Swap qw(swap_status);
@@ -62,6 +63,7 @@ sub device_status {
         swap => $swap,
         backing => backing_device_status(),
         features => _features($sysfs),
+        capabilities => capability_matrix(),
         debugfs => {
             block_state_path => block_state_path(),
             block_state_available => block_state_available(),

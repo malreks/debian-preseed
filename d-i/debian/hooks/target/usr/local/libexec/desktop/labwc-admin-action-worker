@@ -40,8 +40,7 @@ GVFS_STOP_UNITS = (
     "gvfs-daemon.service",
 )
 SHARING_CONFIG = Path("__INSTALLER_PATH_DIR_ETC__/network-sharing/config.json")
-ZRAM_WORK_UNITS = ("zram-idle-writeback.timer", "zram-cold-tier.timer",
-                   "zram-writebackd.service", "zram-writeback.service")
+ZRAM_WORK_UNITS = ("zram-controller.service",)
 EXTERNAL_DRIVES_UNIT = "labwc-external-drives-shutdown.service"
 # Match the drive service's 15-minute start limit, five-second stop limit and
 # a small transport margin. This wait is separate from ordinary user cleanup.

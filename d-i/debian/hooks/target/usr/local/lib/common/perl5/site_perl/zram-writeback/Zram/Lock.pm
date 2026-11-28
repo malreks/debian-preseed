@@ -11,7 +11,7 @@ use Zram::Error qw(fatal);
 use Zram::Logger qw(log_msg);
 use Zram::Types qw(validate_abs_path);
 
-our @EXPORT_OK = qw(ensure_runtime_dir acquire_lock try_acquire_lock);
+our @EXPORT_OK = qw(ensure_runtime_dir acquire_lock try_acquire_lock lock_available);
 
 sub ensure_runtime_dir {
     my $dir = cfg('ZRAM_RUNTIME_DIR');
@@ -64,6 +64,16 @@ sub try_acquire_lock {
         return undef;
     }
     return $fh;
+}
+
+sub lock_available {
+    my $path = cfg('ZRAM_LOCK_FILE');
+    return 1 if !-e $path;
+    -l $path and return 0;
+    sysopen my $fh, $path, O_RDWR | O_NOFOLLOW or return 0;
+    my $available = flock($fh, LOCK_EX | LOCK_NB) ? 1 : 0;
+    close $fh;
+    return $available;
 }
 
 sub acquire_lock {

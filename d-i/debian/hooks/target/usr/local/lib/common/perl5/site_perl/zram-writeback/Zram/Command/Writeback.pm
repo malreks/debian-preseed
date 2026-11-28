@@ -14,7 +14,7 @@ use Zram::IOPressure qw(io_pressure_snapshot io_pressure_log_fields);
 use Zram::Logger qw(log_msg);
 use Zram::Pressure qw(determine_pressure_state);
 use Zram::Tuning qw(apply_writeback_batch_size writeback_pass_pages_for_state);
-use Zram::Sysfs qw(writeback_spec);
+use Zram::Sysfs qw(writeback_spec operation_accepted);
 use Zram::Types qw(validate_writeback_spec count_page_index_spec_pages);
 
 our @EXPORT_OK = qw(run);
@@ -57,7 +57,8 @@ sub execute {
         io_pressure_log_fields($io) . ' batch_size=' . $tuning->{effective_batch_size} .
         ' batch_applied=' . $tuning->{applied} .
         ' io_page_limit=' . ($io->{throttle} ? $limit : 'not-throttled'));
-    writeback_spec($spec) or fatal('zram writeback sysfs trigger rejected all candidate values');
+    my $result = writeback_spec($spec);
+    operation_accepted($result) or fatal('zram writeback sysfs trigger rejected all candidate values');
     return 0;
 }
 

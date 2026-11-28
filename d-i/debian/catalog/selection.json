@@ -399,6 +399,102 @@
       "mode": "dualboot",
       "source": "hosts/profiles/server/btrfs-srv-flex-trio.env",
       "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-de-x360g2",
+      "family": "desktop",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/desktop/f2fs-de-x360g2.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-de-x360g3",
+      "family": "desktop",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/desktop/f2fs-de-x360g3.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-de-hp14g7",
+      "family": "desktop",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/desktop/f2fs-de-hp14g7.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-de-300e",
+      "family": "desktop",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/desktop/f2fs-de-300e.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-de-hp8570",
+      "family": "desktop",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/desktop/f2fs-de-hp8570.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-srv-x360g2",
+      "family": "server",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/server/f2fs-srv-x360g2.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-srv-x360g3",
+      "family": "server",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/server/f2fs-srv-x360g3.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-srv-hp14g7",
+      "family": "server",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/server/f2fs-srv-hp14g7.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-srv-300e",
+      "family": "server",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/server/f2fs-srv-300e.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "f2fs-srv-hp8570",
+      "family": "server",
+      "filesystem": "f2fs",
+      "mode": "fresh",
+      "source": "hosts/profiles/server/f2fs-srv-hp8570.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "btrfs-de-hp8570",
+      "family": "desktop",
+      "filesystem": "btrfs",
+      "mode": "fresh",
+      "source": "hosts/profiles/desktop/btrfs-de-hp8570.env",
+      "identity_policy": "explicit-profile-only"
+    },
+    {
+      "id": "btrfs-srv-hp8570",
+      "family": "server",
+      "filesystem": "btrfs",
+      "mode": "fresh",
+      "source": "hosts/profiles/server/btrfs-srv-hp8570.env",
+      "identity_policy": "explicit-profile-only"
     }
   ]
 }

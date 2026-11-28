@@ -3,9 +3,9 @@ Description=Configure zram swap with encrypted writeback backing
 # Start after the generic swap boundary so shutdown reverses the ordering:
 # this unit stops its writeback workers, performs swapoff, and resets zram
 # before systemd begins generic swap teardown.
-After=local-fs.target systemd-modules-load.service swap-fallback.service swap.target
-Wants=local-fs.target systemd-modules-load.service swap-fallback.service swap.target
-Before=multi-user.target
+After=local-fs.target systemd-modules-load.service swap-fallback.service
+Wants=local-fs.target systemd-modules-load.service swap-fallback.service
+Before=swap.target multi-user.target
 ConditionPathExists=__INSTALLER_FILE_ZRAM_DEFAULT__
 ConditionPathExists=__INSTALLER_FILE_ZRAM_SETUP_HELPER__
 

@@ -6,6 +6,7 @@ use warnings;
 use Exporter qw(import);
 use POSIX qw(strftime);
 use Zram::AtomicFile qw(write_atomic_text);
+use Zram::Budget qw(writeback_budget_pages_available);
 use Zram::Config qw(cfg cfg_default);
 use Zram::Debugfs qw(block_state_path);
 use Zram::Error qw(fatal);
@@ -16,14 +17,18 @@ use Zram::Procfs qw(memory_pressure_snapshot);
 use Zram::Stats qw(read_zram_stat_attrs zram_stat_names);
 use Zram::Sysfs qw(read_first_line read_uint_attr);
 use Zram::Tuning qw(writeback_tuning_snapshot);
+use Zram::VMStat qw(vmstat_snapshot);
+use Zram::Capabilities qw(capability_matrix);
 
 our @EXPORT_OK = qw(
   snapshot_file capture_zram_state new_range_builder add_page_index_range finish_page_index_ranges
   block_state_authoritative block_state_line_limit candidate_count has_candidate
-  has_candidate_at_least has_huge_idle_candidate
+  has_candidate_at_least has_huge_idle_candidate previous_working_set_counters
 );
 
 use constant MAX_BLOCK_STATE_LINE_BYTES => 4_096;
+use constant MAX_BLOCK_STATE_LINES_HARD => 262_144;
+use constant MAX_PREVIOUS_METRICS_BYTES => 65_536;
 
 sub snapshot_file {
     my $configured = cfg_default('ZRAM_METRICS_FILE', '');
@@ -33,12 +38,34 @@ sub snapshot_file {
     return cfg('ZRAM_RUNTIME_DIR') . "/$dev.metrics";
 }
 
+sub previous_working_set_counters {
+    my $path = snapshot_file();
+    return { valid => 0, reason => 'missing' } if !-f $path || -l $path;
+    open my $fh, '<:raw', $path or return { valid => 0, reason => 'unreadable' };
+    my $bytes = 0;
+    my %values;
+    while (my $line = <$fh>) {
+        $bytes += length($line);
+        last if $bytes > MAX_PREVIOUS_METRICS_BYTES;
+        my ($name, $value) = $line =~ /\A(refault_anon|refault_file|activate_anon|activate_file|allocstall|compaction_stall)=([0-9]+)\s*\z/;
+        $values{$name} = 0 + $value if defined $name;
+    }
+    close $fh;
+    return { valid => 0, reason => 'oversized' } if $bytes > MAX_PREVIOUS_METRICS_BYTES;
+    return {
+        valid => exists($values{refault_anon}) && exists($values{refault_file})
+            && exists($values{activate_anon}) && exists($values{activate_file}) ? 1 : 0,
+        counters => \%values,
+    };
+}
+
 sub block_state_line_limit {
     my ($disksize, $logical_block_size, %limits) = @_;
     my $maximum = $limits{maximum};
     my $fallback = $limits{fallback};
     my $logical_block_size_fallback = $limits{logical_block_size_fallback};
     defined $maximum && $maximum > 0 or fatal('block-state maximum line limit must be positive');
+    $maximum = MAX_BLOCK_STATE_LINES_HARD if $maximum > MAX_BLOCK_STATE_LINES_HARD;
     defined $fallback && $fallback > 0 or fatal('block-state fallback line limit must be positive');
     $fallback <= $maximum or fatal('block-state fallback line limit must not exceed the maximum');
     defined $logical_block_size_fallback && $logical_block_size_fallback > 0
@@ -127,7 +154,7 @@ sub capture_zram_state {
     $uptime_sec = 0 if !defined $uptime_sec;
     my $hot_age_sec = cfg('ZRAM_HOT_AGE_SEC');
     my $idle_age_sec = exists $opts{idle_age_sec} ? $opts{idle_age_sec} : cfg('ZRAM_IDLE_AGE_SEC');
-    my $scan_block_state = exists $opts{scan_block_state} ? $opts{scan_block_state} : 1;
+    my $scan_block_state = exists $opts{scan_block_state} ? $opts{scan_block_state} : 0;
     my $chunk_page_limit = cfg('ZRAM_COLD_TIER_WRITEBACK_SPEC_CHUNK_PAGE_LIMIT');
     my $writeback_class_caps = $opts{writeback_class_caps} || {};
     my $state = exists $opts{state} ? $opts{state} : 'normal';
@@ -141,7 +168,13 @@ sub capture_zram_state {
         logical_block_size_fallback => cfg('ZRAM_LOGICAL_BLOCK_SIZE_FALLBACK'),
     );
     my $pressure = memory_pressure_snapshot();
+    my $vmstat = vmstat_snapshot();
+    my $vm = $vmstat->{counters} || {};
+    my $capabilities = capability_matrix();
     my $tuning = writeback_tuning_snapshot($state, undef);
+    my $writeback_batch_actual = read_uint_attr("$sysfs/writeback_batch_size");
+    my $writeback_limit_enabled = read_uint_attr("$sysfs/writeback_limit_enable");
+    my $writeback_limit_remaining = read_uint_attr("$sysfs/writeback_limit");
 
     my %stats = (
         zram_fill_percent => 0,
@@ -184,19 +217,62 @@ sub capture_zram_state {
         mem_total_bytes => $pressure->{mem_total_bytes},
         psi_some_avg10_millionths => $pressure->{psi_some_avg10_millionths},
         psi_full_avg10_millionths => $pressure->{psi_full_avg10_millionths},
-        io_psi_state => $tuning->{io_pressure}{state},
-        io_psi_reason => $tuning->{io_pressure}{reason},
+        cpu_psi_some_avg10_millionths => 'unknown',
+        cpu_psi_full_avg10_millionths => 'unknown',
         io_psi_some_avg10_millionths => $tuning->{io_pressure}{some_avg10_millionths} // 'unknown',
         io_psi_full_avg10_millionths => $tuning->{io_pressure}{full_avg10_millionths} // 'unknown',
+        io_psi_state => $tuning->{io_pressure}{state},
+        io_psi_reason => $tuning->{io_pressure}{reason},
         writeback_batch_size_effective => $tuning->{effective_batch_size},
         writeback_batch_size_configured_max => $tuning->{configured_max},
-        writeback_batch_size_actual => read_uint_attr("$sysfs/writeback_batch_size") || 0,
+        writeback_batch_size_actual => defined($writeback_batch_actual) ? $writeback_batch_actual : 'unknown',
         writeback_pass_page_limit => $tuning->{pass_page_limit},
-        writeback_limit_enabled => read_uint_attr("$sysfs/writeback_limit_enable") || 0,
-        writeback_limit_remaining => read_uint_attr("$sysfs/writeback_limit") || 0,
-        backing_queue_depth => defined $tuning->{queue_depth} ? $tuning->{queue_depth} : 0,
-        backing_rotational => defined $tuning->{rotational} ? $tuning->{rotational} : -1,
+        writeback_limit_enabled => defined($writeback_limit_enabled) ? $writeback_limit_enabled : 'unknown',
+        writeback_limit_remaining => defined($writeback_limit_remaining) ? $writeback_limit_remaining : 'unknown',
+        backing_queue_depth => defined $tuning->{queue_depth} ? $tuning->{queue_depth} : 'unknown',
+        backing_rotational => defined $tuning->{rotational} ? $tuning->{rotational} : 'unknown',
+        zsmalloc_freeable_pages => 'unknown',
+        zsmalloc_total_pages => 'unknown',
+        zsmalloc_freeable_ratio_percent => 'unknown',
+        telemetry_state => $pressure->{telemetry_state} // 'unknown',
+        vmstat_valid => $vmstat->{valid} ? 1 : 0,
+        refault_anon => $vm->{workingset_refault_anon} // 'unknown',
+        refault_file => $vm->{workingset_refault_file} // 'unknown',
+        activate_anon => $vm->{workingset_activate_anon} // 'unknown',
+        activate_file => $vm->{workingset_activate_file} // 'unknown',
+        allocstall => $vm->{allocstall} // 'unknown',
+        compaction_stall => $vm->{compaction_stall} // 'unknown',
+        pswpin => $vm->{pswpin} // 'unknown',
+        pswpout => $vm->{pswpout} // 'unknown',
+        mglru_enabled => 'unknown',
+        mglru_min_ttl_ms => 'unknown',
+        capabilities_fallback => $capabilities->{fallback} // 'unknown',
+        wear_budget_pages_remaining => writeback_budget_pages_available(),
     );
+    my $mglru_root = cfg('ZRAM_SYSFS_ROOT') . '/kernel/mm/lru_gen';
+    my $cpu_pressure = Zram::Procfs::pressure_snapshot('cpu');
+    $stats{cpu_psi_some_avg10_millionths} = $cpu_pressure->{some} // 'unknown';
+    $stats{cpu_psi_full_avg10_millionths} = $cpu_pressure->{full} // 'unknown';
+    my $mglru_enabled = read_first_line("$mglru_root/enabled");
+    my $mglru_ttl = read_uint_attr("$mglru_root/min_ttl_ms");
+    $stats{mglru_enabled} = $mglru_enabled if defined($mglru_enabled) && $mglru_enabled ne '';
+    $stats{mglru_min_ttl_ms} = $mglru_ttl if defined($mglru_ttl);
+    my $zsmalloc_classes = cfg('ZRAM_DEBUGFS_ROOT') . '/zsmalloc/classes';
+    if (open my $zfh, '<:raw', $zsmalloc_classes) {
+        my $text = '';
+        while (length($text) < 65_536 && <$zfh>) {
+            $text .= $_;
+        }
+        close $zfh;
+        my ($freeable) = $text =~ /freeable(?:_pages)?\s*[:= ]\s*([0-9]+)/i;
+        my ($total) = $text =~ /(?:total|pages)(?:_pages)?\s*[:= ]\s*([0-9]+)/i;
+        if (defined($freeable) && defined($total) && $total > 0) {
+            $stats{zsmalloc_freeable_pages} = 0 + $freeable;
+            $stats{zsmalloc_total_pages} = 0 + $total;
+            $stats{zsmalloc_freeable_ratio_percent} = int(($freeable * 100) / $total);
+        }
+    }
+    $stats{zsmalloc_freeable_ratio_percent} //= 'unknown';
     my %range_builders;
     for my $class (qw(idle huge_idle incompressible)) {
         next if !exists $writeback_class_caps->{$class};
@@ -342,12 +418,19 @@ sub capture_zram_state {
         incompressible_writeback_chunks targeted_specs_truncated targeted_specs_capped
         max_page_age_sec
         mem_available_bytes mem_total_bytes psi_some_avg10_millionths
-        psi_full_avg10_millionths io_psi_state io_psi_reason
+        psi_full_avg10_millionths cpu_psi_some_avg10_millionths
+        cpu_psi_full_avg10_millionths io_psi_state io_psi_reason
         io_psi_some_avg10_millionths io_psi_full_avg10_millionths
         writeback_batch_size_effective
         writeback_batch_size_configured_max writeback_batch_size_actual
         writeback_pass_page_limit writeback_limit_enabled writeback_limit_remaining
         backing_queue_depth backing_rotational
+        zsmalloc_freeable_pages zsmalloc_total_pages zsmalloc_freeable_ratio_percent
+        mglru_enabled mglru_min_ttl_ms telemetry_state vmstat_valid
+        refault_anon refault_file activate_anon activate_file allocstall
+        compaction_stall pswpin pswpout
+        capabilities_fallback
+        wear_budget_pages_remaining
     )) {
         push @lines, "$key=$stats{$key}";
     }

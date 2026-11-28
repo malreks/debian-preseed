@@ -94,8 +94,7 @@ stable_raw_partition_path() { printf '%s/disk/by-partuuid/%s\n' "$DIR_DEV" "$(ra
 . "$FIXTURE_SOURCE/scripts/common/system-foundation.sh"
 [ ! -e "$TARGET_ROOT$DIR_VAR_LIB_INSTALLER_STATE/classes.tsv" ]
 grep -Fq '/disk/by-partuuid/00000000-0000-0000-0000-000000000001' "$TARGET_ROOT$FILE_SWAP_FALLBACK_CONFIG"
-for unit in "$FILE_ZRAM_WRITEBACK_SERVICE" "$FILE_ZRAM_WRITEBACKD_SERVICE" \
-  "$FILE_ZRAM_IDLE_WRITEBACK_TIMER" "$FILE_ZRAM_COLD_TIER_TIMER"; do
+for unit in "$FILE_ZRAM_WRITEBACK_SERVICE" "$FILE_ZRAM_WRITEBACKD_SERVICE"; do
   grep -Fq "After=${FILE_ZRAM_SETUP_SERVICE##*/}" "$TARGET_ROOT$unit"
 done
 grep -Fq "ZRAM_SWAP_DEVICE=\"$ZRAM_SWAP_DEVICE\"" "$TARGET_ROOT$FILE_ZRAM_DEFAULT"

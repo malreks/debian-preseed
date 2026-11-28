@@ -129,6 +129,12 @@ sub normalize_config {
     validate_abs_path('paths.procfs_root', $procfs_root);
     _validate_runtime_path('paths.runtime_dir', $runtime_dir);
     _validate_runtime_child_path('runtime.lock_file', $lock_file, $runtime_dir);
+    my $control_socket = _get($config, 'runtime', 'control_socket');
+    my $ledger_file = _get($config, 'runtime', 'ledger_file');
+    my $identity_file = _get($config, 'runtime', 'identity_file');
+    _validate_runtime_child_path('runtime.control_socket', $control_socket, $runtime_dir);
+    validate_abs_path('runtime.ledger_file', $ledger_file);
+    validate_abs_path('runtime.identity_file', $identity_file);
     my $metrics_file = _get($config, 'runtime', 'metrics_file');
     _validate_runtime_child_path('runtime.metrics_file', $metrics_file, $runtime_dir)
         if defined $metrics_file && $metrics_file ne '';
@@ -149,6 +155,9 @@ sub normalize_config {
         ZRAM_BLOCK_STATE => _join_path($debugfs_root, 'zram', $device_name, 'block_state'),
         ZRAM_RUNTIME_DIR => $runtime_dir,
         ZRAM_LOCK_FILE => $lock_file,
+        ZRAM_CONTROL_SOCKET => $control_socket,
+        ZRAM_LEDGER_FILE => $ledger_file,
+        ZRAM_IDENTITY_FILE => $identity_file,
         ZRAM_METRICS_FILE => $metrics_file,
         ZRAM_LOG_LEVEL => _validate_log_level(_get($config, 'runtime', 'log_level')),
         ZRAM_DRY_RUN => ensure_bool('runtime.dry_run', _get($config, 'runtime', 'dry_run')),
@@ -188,9 +197,18 @@ sub normalize_config {
         ZRAM_IO_PSI_BATCH_SIZE_EMERGENCY => ensure_positive_uint('io_pressure.batch_size_emergency', _get($config, 'io_pressure', 'batch_size_emergency')),
         ZRAM_IO_PSI_MAX_PAGES_PRESSURE => ensure_positive_uint('io_pressure.max_pages_pressure', _get($config, 'io_pressure', 'max_pages_pressure')),
         ZRAM_IO_PSI_MAX_PAGES_EMERGENCY => ensure_positive_uint('io_pressure.max_pages_emergency', _get($config, 'io_pressure', 'max_pages_emergency')),
+        ZRAM_CPU_PSI_ENABLE => ensure_bool('cpu_pressure.enabled', _get($config, 'cpu_pressure', 'enabled')),
+        ZRAM_CPU_PSI_SOME_AVG10_THRESHOLD_UNITS => ensure_psi_millionths('cpu_pressure.some_avg10_min', _get($config, 'cpu_pressure', 'some_avg10_min')),
+        ZRAM_CPU_PSI_FULL_AVG10_THRESHOLD_UNITS => ensure_psi_millionths('cpu_pressure.full_avg10_min', _get($config, 'cpu_pressure', 'full_avg10_min')),
         ZRAM_WRITEBACK_LIMIT_ENABLE => ensure_bool('writeback.writeback_limit_enabled', _get($config, 'writeback', 'writeback_limit_enabled')),
         ZRAM_WRITEBACK_LIMIT_PCT => ensure_percent('writeback.writeback_limit_percent', _get($config, 'writeback', 'writeback_limit_percent')),
         ZRAM_DAILY_WRITEBACK_LIMIT_BYTES => size_to_bytes('writeback.daily_writeback_limit', _get($config, 'writeback', 'daily_writeback_limit')),
+        ZRAM_ROLLING_WRITEBACK_LIMIT_BYTES => size_to_bytes('writeback.rolling_writeback_limit', _get($config, 'writeback', 'rolling_writeback_limit')),
+        ZRAM_LIFETIME_WRITEBACK_LIMIT_BYTES => size_to_bytes('writeback.lifetime_writeback_limit', _get($config, 'writeback', 'lifetime_writeback_limit')),
+        ZRAM_MEDIA_CLASS => _validate_name_token('writeback.media_class', _get($config, 'writeback', 'media_class')),
+        ZRAM_HEALTH_GATE => _validate_name_token('writeback.health_gate', _get($config, 'writeback', 'health_gate')),
+        ZRAM_INTEGRITY_REQUIRED => ensure_bool('writeback.integrity_required', _get($config, 'writeback', 'integrity_required')),
+        ZRAM_INTEGRITY_STATE => _validate_name_token('writeback.integrity_state', _get($config, 'writeback', 'integrity_state')),
         ZRAM_MAINTENANCE_PAGE_INDEXES => _get($config, 'writeback', 'maintenance_page_indexes'),
 
         ZRAM_COMPRESSION_ALGORITHM => _validate_name_token('zram.algorithm', _get($config, 'zram', 'algorithm')),
@@ -227,6 +245,16 @@ sub normalize_config {
         ZRAM_DAEMON_PRESSURE_COOLDOWN_SEC => ensure_uint('daemon.pressure_cooldown_seconds', _get($config, 'daemon', 'pressure_cooldown_seconds')),
         ZRAM_DAEMON_EMERGENCY_COOLDOWN_SEC => ensure_uint('daemon.emergency_cooldown_seconds', _get($config, 'daemon', 'emergency_cooldown_seconds')),
         ZRAM_DAEMON_RECOVERY_HYSTERESIS_SEC => ensure_uint('daemon.recovery_hysteresis_seconds', _get($config, 'daemon', 'recovery_hysteresis_seconds')),
+        ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC => ensure_positive_uint('daemon.fallback_sample_min_seconds', _get($config, 'daemon', 'fallback_sample_min_seconds')),
+        ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC => ensure_positive_uint('daemon.fallback_sample_max_seconds', _get($config, 'daemon', 'fallback_sample_max_seconds')),
+        ZRAM_DAEMON_ENTRY_DWELL_SEC => ensure_uint('daemon.entry_dwell_seconds', _get($config, 'daemon', 'entry_dwell_seconds')),
+        ZRAM_DAEMON_MIN_DWELL_SEC => ensure_uint('daemon.minimum_dwell_seconds', _get($config, 'daemon', 'minimum_dwell_seconds')),
+        ZRAM_DAEMON_JITTER_PERCENT => ensure_percent('daemon.jitter_percent', _get($config, 'daemon', 'jitter_percent')),
+        ZRAM_WORKING_SET_REFAULT_SUPPRESS_PERCENT => ensure_percent('working_set.refault_suppress_percent', _get($config, 'working_set', 'refault_suppress_percent')),
+        ZRAM_WORKING_SET_ACTIVATE_SUPPRESS_PERCENT => ensure_percent('working_set.activate_suppress_percent', _get($config, 'working_set', 'activate_suppress_percent')),
+        ZRAM_WORKING_SET_MINIMUM_AGE_SEC => ensure_uint('working_set.minimum_age_seconds', _get($config, 'working_set', 'minimum_age_seconds')),
+        ZRAM_MGLRU_OBSERVE => ensure_bool('mglru.observe', _get($config, 'mglru', 'observe')),
+        ZRAM_MGLRU_TTL_POLICY => _validate_name_token('mglru.ttl_policy', _get($config, 'mglru', 'ttl_policy')),
 
         ZRAM_HOT_AGE_SEC => ensure_positive_uint('writeback.hot_age_seconds', _get($config, 'writeback', 'hot_age_seconds')),
         ZRAM_IDLE_AGE_SEC => ensure_uint('writeback.idle_age_seconds', _get($config, 'writeback', 'idle_age_seconds')),
@@ -247,8 +275,24 @@ sub normalize_config {
         ZRAM_COLD_TIER_RECOMPRESS_HUGE_MAX_PAGES => ensure_positive_uint('cold_tier.recompress_huge_max_pages', _get($config, 'cold_tier', 'recompress_huge_max_pages')),
         ZRAM_COLD_TIER_WRITEBACK_INCOMPRESSIBLE_MAX_PAGES => ensure_positive_uint('cold_tier.writeback_incompressible_max_pages', _get($config, 'cold_tier', 'writeback_incompressible_max_pages')),
         ZRAM_COLD_TIER_WRITEBACK_SPEC_CHUNK_PAGE_LIMIT => ensure_positive_uint('cold_tier.writeback_spec_chunk_page_limit', _get($config, 'cold_tier', 'writeback_spec_chunk_page_limit')),
+        ZRAM_COMPACT_FREEABLE_RATIO_PERCENT => ensure_percent('recompression.compact_freeable_ratio_percent', _get($config, 'recompression', 'compact_freeable_ratio_percent')),
+        ZRAM_COMPACT_COOLDOWN_SECONDS => ensure_uint('recompression.compact_cooldown_seconds', _get($config, 'recompression', 'compact_cooldown_seconds')),
     );
     validate_device_path('backing_crypto.random_key_file', $normalized{DMCRYPT_RANDOM_KEY_FILE});
+    $normalized{ZRAM_ROLLING_WRITEBACK_LIMIT_BYTES} >= 0 or fatal('rolling writeback limit must not be negative');
+    $normalized{ZRAM_LIFETIME_WRITEBACK_LIMIT_BYTES} >= 0 or fatal('lifetime writeback limit must not be negative');
+    $normalized{ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC} <= $normalized{ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC}
+        or fatal('daemon fallback sample minimum must not exceed maximum');
+    $normalized{ZRAM_MGLRU_TTL_POLICY} =~ /\A(?:observe|explicit)\z/
+        or fatal('mglru.ttl_policy must be observe or explicit');
+    $normalized{ZRAM_HEALTH_GATE} =~ /\A(?:required|advisory|none)\z/
+        or fatal('writeback.health_gate must be required, advisory, or none');
+    $normalized{ZRAM_INTEGRITY_STATE} =~ /\A(?:available|confidentiality-only|unavailable)\z/
+        or fatal('writeback.integrity_state must be available, confidentiality-only, or unavailable');
+    if ($normalized{ZRAM_INTEGRITY_REQUIRED}
+        && $normalized{ZRAM_INTEGRITY_STATE} ne 'available') {
+        fatal('writeback integrity is required but the configured integrity state is not authenticated');
+    }
 
     $normalized{ZRAM_PRESSURE_SOME_AVG10_THRESHOLD_UNITS} =
         ensure_psi_millionths('policy.memory_some_avg10_min', $normalized{ZRAM_PRESSURE_SOME_AVG10_THRESHOLD});

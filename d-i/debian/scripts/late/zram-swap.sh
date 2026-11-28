@@ -99,6 +99,8 @@ Zram/Command/Metrics.pm
 Zram/Command/Reset.pm
 Zram/Command/Status.pm
 Zram/Command/Writeback.pm
+Zram/Capabilities.pm
+Zram/Control.pm
 Zram/Config.pm
 Zram/Config/Parser.pm
 Zram/Config/Schema.pm
@@ -133,6 +135,7 @@ Zram/Stats.pm
 Zram/Sysfs.pm
 Zram/Tuning.pm
 Zram/Types.pm
+Zram/VMStat.pm
 EOF
 }
 
@@ -158,11 +161,9 @@ stage_target_zram_assets() {
   stage_target_asset "$(installer_repo_file_value hooks/target/usr/local/libexec/common/zram-device-setup.tmpl)" "${FILE_ZRAM_SETUP_HELPER}" 0755
   stage_target_zram_perl_modules
   stage_target_asset "$(installer_repo_file_value hooks/target/usr/local/libexec/common/zram-writeback.tmpl)" "${FILE_ZRAM_WRITEBACK_HELPER}" 0755
+  stage_target_asset "$(installer_repo_file_value hooks/target/usr/local/libexec/common/zram-controller.tmpl)" "${FILE_ZRAM_CONTROLLER_HELPER}" 0755
   render_target_template "$TMP_ENV_DIR/zram-setup.service.tmpl" "${TARGET_ROOT}${FILE_ZRAM_SETUP_SERVICE}" 0644
-  render_target_template "$TMP_ENV_DIR/zram-writeback.service.tmpl" "${TARGET_ROOT}${FILE_ZRAM_WRITEBACK_SERVICE}" 0644
-  render_target_template "$TMP_ENV_DIR/zram-writebackd.service.tmpl" "${TARGET_ROOT}${FILE_ZRAM_WRITEBACKD_SERVICE}" 0644
-  render_target_template "$TMP_ENV_DIR/zram-idle-writeback.timer.tmpl" "${TARGET_ROOT}${FILE_ZRAM_IDLE_WRITEBACK_TIMER}" 0644
-  render_target_template "$TMP_ENV_DIR/zram-cold-tier.timer.tmpl" "${TARGET_ROOT}${FILE_ZRAM_COLD_TIER_TIMER}" 0644
+  render_target_template "$TMP_ENV_DIR/zram-controller.service.tmpl" "${TARGET_ROOT}${FILE_ZRAM_CONTROLLER_SERVICE}" 0644
 
   configure_target_zram_runtime_state
 }

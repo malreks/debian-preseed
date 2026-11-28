@@ -207,9 +207,50 @@ def merge_debconf(documents: list[tuple[str, str]]) -> list[str]:
             for key in order]
 
 
+def apply_zram_policy(values: dict[str, str], provenance: dict[str, str],
+                      profile_id: str, policy: dict) -> None:
+    """Apply the canonical zram policy table and publish legacy aliases.
+
+    Profile files retain compatibility keys during migration, while this table
+    owns the effective values for canonical model/role profiles. The compiler
+    records the table as the provenance owner so generated policy cannot drift
+    when an old profile block is edited independently.
+    """
+    aliases = policy.get('aliases', {})
+    canonical_id = aliases.get(profile_id, profile_id)
+    entry = policy.get('profiles', {}).get(canonical_id)
+    if not isinstance(entry, dict):
+        raise ValueError(
+            'selectable profile has no canonical zram policy: ' + profile_id
+        )
+    overrides = entry.get('overrides', {})
+    if not isinstance(overrides, dict):
+        raise ValueError('zram policy entry has invalid overrides: ' + canonical_id)
+    source = 'hosts/profiles/zram-policy.json:' + canonical_id
+    for name, value in overrides.items():
+        if not re.fullmatch(r'ZRAM_[A-Z0-9_]+', name):
+            raise ValueError('zram policy contains an invalid canonical key: ' + name)
+        if not isinstance(value, str) or re.search(r'[\x00-\x1f\x7f\'\"]', value):
+            raise ValueError('zram policy contains an invalid value: ' + name)
+        values[name] = value
+        provenance[name] = source
+    values['ZRAM_POLICY_SCHEMA_VERSION'] = str(policy.get('schema_version', 2))
+    values['ZRAM_POLICY_ROLE'] = entry.get('role', values.get('ZRAM_POLICY_ROLE', 'auto'))
+    values['ZRAM_POLICY_MODEL_CLASS'] = entry.get('model', values.get('ZRAM_POLICY_MODEL_CLASS', 'auto'))
+    values['ZRAM_POLICY_FILESYSTEM'] = entry.get('filesystem', values.get('ZRAM_POLICY_FILESYSTEM', 'auto'))
+    values['ZRAM_POLICY_MEDIA_CLASS'] = entry.get('media_class', values.get('ZRAM_POLICY_MEDIA_CLASS', 'unknown'))
+    values['ZRAM_MEDIA_CLASS'] = values['ZRAM_POLICY_MEDIA_CLASS']
+    for name in ('ZRAM_POLICY_SCHEMA_VERSION', 'ZRAM_POLICY_ROLE', 'ZRAM_POLICY_MODEL_CLASS',
+                 'ZRAM_POLICY_FILESYSTEM', 'ZRAM_POLICY_MEDIA_CLASS', 'ZRAM_MEDIA_CLASS'):
+        provenance[name] = source
+
+
 def compile_profiles(sources: dict[str, bytes], selection: dict, suite: str,
                      suite_runtime: dict[str, str]) -> dict[str, bytes]:
     outputs = {}
+    zram_policy = json.loads(sources['hosts/profiles/zram-policy.json'].decode())
+    if zram_policy.get('schema_version') != 2:
+        raise ValueError('unsupported canonical zram policy schema')
     for profile in selection['profiles']:
         family = profile['family']
         shared_name = 'shared-de.env' if family == 'desktop' else 'shared-srv.env'
@@ -237,6 +278,7 @@ def compile_profiles(sources: dict[str, bytes], selection: dict, suite: str,
         for name, value in suite_runtime.items():
             values[name] = value
             provenance[name] = f'suites/{suite}/runtime.env'
+        apply_zram_policy(values, provenance, profile['id'], zram_policy)
         for name in ('CRYPTO_LUKS2_ROOT', 'CRYPTO_LUKS2_HOME', 'WIFI_ENABLE', 'IPV6_ENABLE', 'TIMESHIFT_ENABLE', 'SSH_SERVER_ENABLE'):
             if values.get(name) not in {'true', 'false'}:
                 raise ValueError(profile['id'] + ': ' + name + ' requires an explicit boolean')

@@ -382,9 +382,7 @@ profile zram-writeback __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/zram-writeback f
   #include <abstractions/wrapper-perl>
 
   # Maintenance is not device setup: no raw-block writes, module loading,
-  # mounts, network IP sockets or unrestricted execution. sys_resource permits
-  # privileged PSI trigger windows; systemd bounds the capability set too.
-  capability sys_resource,
+  # mounts, network IP sockets, privileged capabilities, or unrestricted execution.
   # Pathname Unix sockets are mediated by file rules, not unix addr= rules.
   network unix dgram,
   network unix stream,
@@ -400,7 +398,7 @@ profile zram-writeback __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/zram-writeback f
   __INSTALLER_PATH_DIR_PROC__/{meminfo,stat,swaps,uptime} r,
   __INSTALLER_PATH_DIR_PROC__/pressure/ r,
   __INSTALLER_PATH_DIR_PROC__/pressure/{cpu,io} r,
-  __INSTALLER_PATH_DIR_PROC__/pressure/memory rw,
+  __INSTALLER_PATH_DIR_PROC__/pressure/memory r,
   __INSTALLER_PATH_DIR_RUN__/zram/ rw,
   __INSTALLER_PATH_DIR_RUN__/zram/** rwkl,
   __INSTALLER_PATH_DIR_SYS__/block/ r,
@@ -409,13 +407,48 @@ profile zram-writeback __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/zram-writeback f
   __INSTALLER_PATH_DIR_SYS__/class/block/** r,
   __INSTALLER_PATH_DIR_SYS__/devices/ r,
   __INSTALLER_PATH_DIR_SYS__/devices/** r,
-  __INSTALLER_PATH_DIR_SYS__/{block,devices/virtual/block}/zram[0-9]*/{idle,recompress,writeback,compact,writeback_limit,writeback_limit_enable,writeback_batch_size} w,
+  # Legacy invocations are control-socket clients. Policy writes belong only
+  # to zram-controller, so this profile has no zram sysfs write authority.
   __INSTALLER_PATH_DIR_SYS__/kernel/debug/ r,
   __INSTALLER_PATH_DIR_SYS__/kernel/debug/zram/ r,
   __INSTALLER_PATH_DIR_SYS__/kernel/debug/zram/zram[0-9]*/ r,
   __INSTALLER_PATH_DIR_SYS__/kernel/debug/zram/zram[0-9]*/block_state r,
 
   include if exists <local/usr.local.libexec.zram-writeback>
+}
+
+
+profile zram-controller __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/zram-controller flags=(attach_disconnected) {
+  # Persistent single writer. It may mutate only zram policy attributes and
+  # root-owned runtime evidence, while setup retains raw-device authority.
+  network unix dgram,
+  network unix stream,
+  capability sys_resource,
+  signal (receive) peer=unconfined,
+  signal (send, receive) peer=zram-controller,
+  __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/zram-controller rix,
+  __INSTALLER_PATH_DIR_PERL5_SITE_PERL__/zram-writeback/ r,
+  __INSTALLER_PATH_DIR_PERL5_SITE_PERL__/zram-writeback/** r,
+  __INSTALLER_PATH_DIR_ETC__/zram-writeback/setup.conf r,
+  __INSTALLER_PATH_DIR_ETC__/zram-writeback/policy.conf r,
+  __INSTALLER_PATH_DIR_PROC__/{meminfo,stat,swaps,uptime,vmstat} r,
+  __INSTALLER_PATH_DIR_PROC__/pressure/ r,
+  __INSTALLER_PATH_DIR_PROC__/pressure/{memory,cpu,io} rw,
+  __INSTALLER_PATH_DIR_RUN__/zram/ rw,
+  __INSTALLER_PATH_DIR_RUN__/zram/** rwkl,
+  __INSTALLER_PATH_DIR_VAR_LIB__/zram-writeback/ rw,
+  __INSTALLER_PATH_DIR_VAR_LIB__/zram-writeback/** rwkl,
+  __INSTALLER_PATH_DIR_SYS__/block/ r,
+  __INSTALLER_PATH_DIR_SYS__/block/** r,
+  __INSTALLER_PATH_DIR_SYS__/{block,devices/virtual/block}/zram[0-9]*/{idle,recompress,writeback,compact,writeback_limit,writeback_limit_enable,writeback_batch_size} w,
+  __INSTALLER_PATH_DIR_SYS__/class/block/ r,
+  __INSTALLER_PATH_DIR_SYS__/class/block/** r,
+  __INSTALLER_PATH_DIR_SYS__/kernel/mm/lru_gen/{enabled,min_ttl_ms} r,
+  __INSTALLER_PATH_DIR_SYS__/kernel/debug/ r,
+  __INSTALLER_PATH_DIR_SYS__/kernel/debug/zram/ r,
+  __INSTALLER_PATH_DIR_SYS__/kernel/debug/zram/zram[0-9]*/ r,
+  __INSTALLER_PATH_DIR_SYS__/kernel/debug/zram/zram[0-9]*/block_state r,
+  include if exists <local/usr.local.libexec.zram-controller>
 }
 
 profile apt-mok-prehook __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/apt-mok-prehook flags=(attach_disconnected) {

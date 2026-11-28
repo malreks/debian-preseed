@@ -21,8 +21,20 @@ if [ -f "${DIR_INSTALLER_ENV}/runtime.env" ]; then layout_env="${DIR_INSTALLER_E
 # shellcheck disable=SC1090
 . "$layout_env"
 : "${ZRAM_BACKING_RAW_DEVICE:?partman did not bind the raw zram partition}"
+validate_raw_storage_partition "$ZRAM_BACKING_RAW_DEVICE" "$DEV_PART_RAW_ZRAM_MB"
+ZRAM_BACKING_RAW_DEVICE=$(stable_raw_partition_path "$ZRAM_BACKING_RAW_DEVICE")
 ZRAM_BACKING_RAW_PARTUUID=$(blkid -s PARTUUID -o value "$ZRAM_BACKING_RAW_DEVICE")
 case "$ZRAM_BACKING_RAW_PARTUUID" in ''|*[!a-fA-F0-9-]*) installer_fatal 'invalid raw zram PARTUUID' ;; esac
+if [ "$(readlink -f "$ZRAM_BACKING_RAW_DEVICE")" = "$(readlink -f "$DEV_PART_RAW_SWAP")" ]; then
+  installer_fatal 'zram backing partition must differ from fallback swap partition'
+fi
+if grep -F " $ZRAM_BACKING_RAW_DEVICE " /proc/swaps >/dev/null 2>&1 ||
+  grep -F " $ZRAM_BACKING_RAW_DEVICE " /proc/mounts >/dev/null 2>&1; then
+  installer_fatal 'zram backing partition is already mounted or active swap'
+fi
+if wipefs -n --noheadings "$ZRAM_BACKING_RAW_DEVICE" 2>__INSTALLER_PATH_DIR_DEV__/null | grep -q '[^[:space:]]'; then
+  installer_fatal 'zram backing partition has an existing signature; refusing implicit ownership'
+fi
 ZRAM_ENABLE=1
 # Unit dependencies and sysfs names are derived from the canonical layout,
 # rather than requiring redundant fields in every host profile.
@@ -90,14 +102,23 @@ installer_stage_profile_file hooks/target/etc/rsyslog.d/36-zram.conf.tmpl "$FILE
 installer_stage_profile_file hooks/target/etc/logrotate.d/zram.tmpl "$FILE_ZRAM_LOGROTATE" 0644
 installer_stage_profile_file hooks/target/usr/local/libexec/common/zram-device-setup.tmpl "$FILE_ZRAM_SETUP_HELPER" 0755
 installer_stage_profile_file hooks/target/usr/local/libexec/common/zram-writeback.tmpl "$FILE_ZRAM_WRITEBACK_HELPER" 0755
+installer_stage_profile_file hooks/target/usr/local/libexec/common/zram-controller.tmpl "$FILE_ZRAM_CONTROLLER_HELPER" 0755
 installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-setup.service.tmpl "$FILE_ZRAM_SETUP_SERVICE" 0644
-installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl "$FILE_ZRAM_WRITEBACK_SERVICE" 0644
-installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl "$FILE_ZRAM_WRITEBACKD_SERVICE" 0644
-installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-idle-writeback.timer.tmpl "$FILE_ZRAM_IDLE_WRITEBACK_TIMER" 0644
-installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-cold-tier.timer.tmpl "$FILE_ZRAM_COLD_TIER_TIMER" 0644
+installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-controller.service.tmpl "$FILE_ZRAM_CONTROLLER_SERVICE" 0644
+# Create the root-owned state directory before the explicit provisioning
+# transaction writes its durable identity record.
+run_in_target 'create zram state directories' __INSTALLER_PATH_DIR_USR_BIN__/systemd-tmpfiles --create "$FILE_ZRAM_TMPFILES"
+# The only destructive zram action is this explicit installer transaction.
+# The target helper repeats its own ownership and signature checks before
+# recording the durable identity marker. Ordinary runtime setup is non-destructive.
+run_in_target 'provision dedicated zram backing identity' env \
+  ZRAM_INSTALL_PROVISIONING=1 \
+  ZRAM_DEDICATED_EVIDENCE=installer-partman-dedicated \
+  ZRAM_OWNERSHIP_GENERATION=1 \
+  "$FILE_ZRAM_SETUP_HELPER" provision --confirm=I_UNDERSTAND_ZRAM_DESTRUCTIVE_INIT
 # Existing delegates retain raw wait status, backing-device identity, locks,
 # bounded cleanup and uncertain-outcome recovery.
-for unit_path in "$FILE_ZRAM_SETUP_SERVICE" "$FILE_ZRAM_WRITEBACKD_SERVICE" "$FILE_ZRAM_IDLE_WRITEBACK_TIMER" "$FILE_ZRAM_COLD_TIER_TIMER" "$FILE_SWAP_FALLBACK_SERVICE"; do
+for unit_path in "$FILE_ZRAM_SETUP_SERVICE" "$FILE_ZRAM_CONTROLLER_SERVICE" "$FILE_SWAP_FALLBACK_SERVICE"; do
   installer_stage_offline_unit_link "$unit_path"
 done
 installer_info 'universal Perl runtime and zram staged for the selected role family'
