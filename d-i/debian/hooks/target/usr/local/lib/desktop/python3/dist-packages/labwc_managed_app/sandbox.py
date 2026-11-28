@@ -45,6 +45,7 @@ from .runtime import (
     MANAGED_NATIVE_OPENGL_ENVIRONMENT,
     current_user_home,
     current_user_name,
+    current_user_runtime_dir,
     current_user_runtime_socket,
     fail,
     managed_subprocess_environment,
@@ -2083,19 +2084,21 @@ def run_temporary_profile(app_name: str, extra_args: list[str], *, mode: str = "
         fail(f"{app_name} must use the dedicated private XWayland compatibility entrypoint")
     if mode not in {"temporary", "launch", "intel", "nvidia"}:
         fail(f"unsupported temporary profile mode: {mode}")
-    acceleration_mode = "launch" if mode == "temporary" else mode
+    acceleration_mode = "intel" if mode == "temporary" else mode
     env = build_environment(app_name, acceleration_mode)
     argv = build_argv(app_name, acceleration_mode, extra_args)
-    if mode in {"intel", "nvidia"}:
+    if acceleration_mode in {"intel", "nvidia"}:
         from . import gpu
-        selected_gpu = gpu.select(mode)
+        selected_gpu = gpu.select(acceleration_mode)
         if selected_gpu is not None:
             selected_gpu.apply_environment(env)
 
     uid = os.getuid()
     gid = os.getgid()
-    host_runtime = os.environ.get("XDG_RUNTIME_DIR", f"__INSTALLER_PATH_DIR_RUN_USER__/{uid}")
-    validate_absolute_path("temporary profile runtime", host_runtime)
+    # The temporary profile must bind the current account's runtime sockets.
+    # Do not let an inherited XDG_RUNTIME_DIR redirect the bus check to a
+    # different absolute path.
+    host_runtime = current_user_runtime_dir()
     wayland_display = env.get("WAYLAND_DISPLAY", "wayland-0")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", wayland_display):
         fail("invalid temporary profile Wayland display")
@@ -2128,13 +2131,14 @@ def run_temporary_profile(app_name: str, extra_args: list[str], *, mode: str = "
         bwrap, "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid",
         "--unshare-ipc", "--unshare-uts", "--uid", str(uid), "--gid", str(gid),
         "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
-        "--tmpfs", sandbox_home, "--tmpfs", "/tmp", "--tmpfs", sandbox_runtime,
+        "--tmpfs", "/home", "--dir", sandbox_home, "--chmod", "0700", sandbox_home,
+        "--tmpfs", "/tmp", "--tmpfs", sandbox_runtime,
         "--bind", wayland_source, f"{sandbox_runtime}/{wayland_display}",
         "--bind", bus_source, f"{sandbox_runtime}/bus",
         "--chdir", sandbox_home, "--cap-drop", "ALL", "--clearenv",
     ]
-    if mode in {"intel", "nvidia"}:
-        add_gpu_device_binds(command, mode)
+    if acceleration_mode in {"intel", "nvidia"}:
+        add_gpu_device_binds(command, acceleration_mode)
     for name, value in sorted(env.items()):
         if "\x00" in name or "\x00" in value or "\n" in value or "\r" in value:
             fail("temporary profile environment contains an invalid value")

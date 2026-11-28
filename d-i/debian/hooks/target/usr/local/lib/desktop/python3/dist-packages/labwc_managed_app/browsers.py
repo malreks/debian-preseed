@@ -8,7 +8,7 @@ import re
 import stat
 
 from .integrity import system_owner
-from .runtime import ANGLE_GL_ARGS, wayland_ozone_args
+from .runtime import ANGLE_GL_ARGS, NVIDIA_ANGLE_GL_ARGS, NVIDIA_VIDEO_ARGS, wayland_ozone_args
 
 EDGE_ON_DEVICE_MODEL_DISABLE_FEATURE = "OptimizationGuideModelExecution"
 VIVALDI_MEDIA_DIRECTORY = "__INSTALLER_PATH_DIR_VAR__/opt/vivaldi"
@@ -82,16 +82,11 @@ BROWSER_PROFILES = {
             "WaylandWpColorManagerV1",
         ),
         "intel_extra_args": ("--enable-zero-copy",),
-        "nvidia_features": (
-            "UseOzonePlatform",
-            "AcceleratedVideoDecoder",
-            "AcceleratedVideoDecodeLinuxGL",
-            "VaapiIgnoreDriverChecks",
-        ),
+        "nvidia_features": ("UseOzonePlatform",),
         "nvidia_disable_features": (
             "WaylandWpColorManagerV1",
         ),
-        "nvidia_extra_args": (),
+        "nvidia_extra_args": NVIDIA_VIDEO_ARGS,
     },
     "microsoft-edge": {
         "launch_disable_features": (EDGE_ON_DEVICE_MODEL_DISABLE_FEATURE,),
@@ -105,16 +100,11 @@ BROWSER_PROFILES = {
             EDGE_ON_DEVICE_MODEL_DISABLE_FEATURE,
         ),
         "intel_extra_args": (),
-        "nvidia_features": (
-            "UseOzonePlatform",
-            "AcceleratedVideoDecoder",
-            "AcceleratedVideoDecodeLinuxGL",
-            "VaapiIgnoreDriverChecks",
-        ),
+        "nvidia_features": ("UseOzonePlatform",),
         "nvidia_disable_features": (
             EDGE_ON_DEVICE_MODEL_DISABLE_FEATURE,
         ),
-        "nvidia_extra_args": (),
+        "nvidia_extra_args": NVIDIA_VIDEO_ARGS,
     },
     "vivaldi": {
         "launch_disable_features": (),
@@ -125,16 +115,12 @@ BROWSER_PROFILES = {
         ),
         "intel_disable_features": (),
         "intel_extra_args": (),
-        "nvidia_features": (
-            "UseOzonePlatform",
-            "AcceleratedVideoDecoder",
-            "AcceleratedVideoDecodeLinuxGL",
-        ),
+        "nvidia_features": ("UseOzonePlatform",),
         "nvidia_disable_features": (),
         # Keep Chromium's driver workarounds and blocklist decisions. PRIME
         # selects the GPU; it does not establish that every accelerated path
         # is safe on that driver.
-        "nvidia_extra_args": (),
+        "nvidia_extra_args": NVIDIA_VIDEO_ARGS,
     },
 }
 
@@ -150,7 +136,7 @@ def browser_args(app_name: str, mode: str) -> list[str]:
             *wayland_ozone_args(
                 disable_features=profile["launch_disable_features"],
             ),
-            *ANGLE_GL_ARGS,
+            *(NVIDIA_ANGLE_GL_ARGS if mode == "nvidia" else ANGLE_GL_ARGS),
         ]
 
     features = profile[f"{mode}_features"]
@@ -163,6 +149,6 @@ def browser_args(app_name: str, mode: str) -> list[str]:
         *(() if app_name == "vivaldi" else (
             "--ignore-gpu-blocklist", "--enable-gpu-rasterization",
         )),
-        *ANGLE_GL_ARGS,
+        *(NVIDIA_ANGLE_GL_ARGS if mode == "nvidia" else ANGLE_GL_ARGS),
         *profile[f"{mode}_extra_args"],
     ]

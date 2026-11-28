@@ -56,9 +56,14 @@ table inet app_veth {
         # Enforce the torrent policy before either pinned or ordinary egress.
         # This also covers redirects and changes made in the application's UI.
         iifname @no_http meta l4proto { tcp, udp } th dport 80 counter drop
-        # Browser namespaces have TCP-only egress on the CONNECT/web-port
-        # allowlist. This includes the trusted LAN Technitium console port.
-        # DNS uses the exact preceding DNAT endpoint; peers belong to qBittorrent.
+        # Browser namespaces may reach managed LAN addresses on any IPv4
+        # protocol and port. The browser proxy still handles ordinary HTTP
+        # CONNECT traffic, while this rule prevents the WAN web-port policy
+        # from blocking direct LAN administration and device endpoints.
+        iifname @web_tls_only ip daddr @lan_ipv4 accept
+        # WAN browser egress remains TCP-only on the CONNECT/web-port
+        # allowlist. DNS uses the exact preceding DNAT endpoint; peers belong
+        # to qBittorrent.
         iifname @web_tls_only meta l4proto != tcp counter drop
         iifname @web_tls_only tcp dport != @web_ports counter drop
         iifname @lan_blocked ip daddr @lan_ipv4 drop

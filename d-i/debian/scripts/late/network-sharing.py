@@ -220,7 +220,7 @@ class Settings:
                 raise ValueError(f'NFS_SERVER_{mode}_OPTIONS must retain the managed export policy')
         network_flags = {'_netdev', 'noauto',
                          'x-systemd.mount-timeout=' + values['NFS_CLIENT_MOUNT_TIMEOUT'] + 's'}
-        required = {'hard', 'proto=tcp', 'port=' + values['NFS_SERVER_PORT'], 'resvport', 'sec=sys',
+        required = {'soft', 'softerr', 'timeo=50', 'retrans=2', 'proto=tcp', 'port=' + values['NFS_SERVER_PORT'], 'resvport', 'sec=sys',
                     'vers=' + values['NFS_CLIENT_VERSION'], 'nosuid', 'nodev', 'noexec', 'nofail',
                     'x-systemd.requires=nfs-client.target', 'x-systemd.requires=nftables.service',
                     'x-systemd.requires=network-sharing-identity.service'} | network_flags
@@ -748,7 +748,8 @@ def configure(s: Settings, assets: Path, payload_defaults: Path | None = None) -
         atomic_write(Path('__INSTALLER_PATH_DIR_MODPROBE_D__/60-network-sharing.conf'), '\n'.join(options) + '\n')
         if s.enabled('NFS_CLIENT_ENABLE'):
             atomic_write(Path('__INSTALLER_PATH_DIR_SYSTEMD_SYSTEM__') / (unit_name(s['NFS_CLIENT_PATH']) + '.d') / '60-network-sharing.conf',
-                         '[Unit]\nBindsTo=nftables.service\nAfter=nftables.service\n')
+                         '[Unit]\nBindsTo=nftables.service\nAfter=nftables.service\n'
+                         '[Mount]\nTimeoutSec=20s\nLazyUnmount=yes\nForceUnmount=yes\n')
         # Deliberately v4-only; these RPC listeners are not needed for this role.
         run(['__INSTALLER_PATH_DIR_USR_BIN__/systemctl', '--root=/', 'mask', 'rpcbind.service', 'rpcbind.socket',
              'rpc-statd.service', 'rpc-statd-notify.service'])

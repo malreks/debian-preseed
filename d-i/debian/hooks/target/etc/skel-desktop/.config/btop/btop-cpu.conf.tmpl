@@ -9,9 +9,9 @@ graph_symbol = "braille"
 graph_symbol_cpu = "default"
 graph_symbol_gpu = "default"
 graph_symbol_proc = "default"
-# The Waybar terminal is fixed at 26 rows.  Keeping the process box here
-# requires 34 rows and makes the CPU button fail before btop can render.
-shown_boxes = "cpu"
+# The Waybar terminal is fixed at 26 rows. CPU, GPU and memory fit that
+# viewport while exposing temperatures, frequencies, GPU load and VRAM.
+shown_boxes = "cpu gpu0 mem"
 update_ms = 2000
 proc_sorting = "cpu direct"
 proc_reversed = False
@@ -23,7 +23,7 @@ proc_mem_bytes = True
 proc_cpu_graphs = True
 cpu_graph_upper = "Auto"
 cpu_graph_lower = "Auto"
-show_gpu_info = "Auto"
+show_gpu_info = "On"
 check_temp = True
 cpu_sensor = "Auto"
 show_coretemp = True
@@ -34,4 +34,6 @@ background_update = True
 show_battery = True
 selected_battery = "Auto"
 show_battery_watts = True
+gpu_mirror_graph = True
+nvml_measure_pcie_speeds = True
 log_level = "WARNING"

@@ -174,7 +174,7 @@ class BrowserGraphicsAndTorTests(unittest.TestCase):
                 self.assertNotIn('--gpu-sandbox-start-early', argv)
                 self.assertEqual(argv.count('--use-webgpu-adapter=opengles'), 1)
                 self.assertIn('--use-gl=angle', argv)
-                self.assertIn('--use-angle=gl', argv)
+                self.assertIn('--use-angle=' + ('gles' if mode == 'nvidia' else 'gl'), argv)
                 if browser == 'vivaldi':
                     self.assertNotIn('--ignore-gpu-blocklist', argv)
                 self.assertFalse(any('disable-gpu-sandbox' in arg for arg in argv))

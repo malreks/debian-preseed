@@ -184,6 +184,7 @@ def transient_argv(environment: dict[str, str]) -> list[str]:
             '--property=UnsetEnvironment=DISPLAY XAUTHORITY LD_PRELOAD LD_AUDIT LD_LIBRARY_PATH GTK_MODULES GTK_PATH GIO_EXTRA_MODULES PYTHONPATH PYTHONHOME',
             '--setenv=XDG_RUNTIME_DIR', '--setenv=DBUS_SESSION_BUS_ADDRESS',
             '--setenv=WAYLAND_DISPLAY', '--setenv=GDK_BACKEND=wayland',
+            '--setenv=GSK_RENDERER=cairo', '--setenv=GDK_DISABLE=vulkan,gl,egl',
             '--', '__INSTALLER_PATH_DIR_USR__/bin/timeout', '--signal=TERM', '--kill-after=1s', '15s',
             '__INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/labwc-waycal-popup']
 

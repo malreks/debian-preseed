@@ -8,6 +8,7 @@ window.waycal .waycal-root.rounded {
   background-color: __THEME_WAYCAL_ROOT_BACKGROUND_COLOR__;
   color: __THEME_WAYCAL_ROOT_TEXT_COLOR__;
   border: 1px solid __THEME_WAYCAL_ROOT_BORDER_COLOR__;
+  padding: 10px;
   font-family: "JetBrains Mono", monospace;
 }
 
@@ -21,10 +22,26 @@ window.waycal .waycal-root.rounded {
 
 window.waycal .waycal-header {
   color: __THEME_WAYCAL_HEADER_TEXT_COLOR__;
+  font-weight: 700;
+  padding-bottom: 8px;
 }
 
 window.waycal .waycal-weekday {
   color: __THEME_WAYCAL_WEEKDAY_TEXT_COLOR__;
+  font-weight: 600;
+  padding: 3px 5px;
+}
+
+window.waycal .waycal-day {
+  min-width: 2.2em;
+  min-height: 2.2em;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+window.waycal .waycal-day:hover {
+  background-color: __THEME_WAYCAL_TODAY_BACKGROUND_COLOR__;
+  color: __THEME_WAYCAL_TODAY_TEXT_COLOR__;
 }
 
 window.waycal .waycal-day.today {
@@ -44,4 +61,6 @@ window.waycal .waycal-day.dim {
 window.waycal .waycal-footer {
   color: __THEME_WAYCAL_FOOTER_TEXT_COLOR__;
   border-top-color: __THEME_WAYCAL_FOOTER_BORDER_COLOR__;
+  margin-top: 8px;
+  padding-top: 8px;
 }

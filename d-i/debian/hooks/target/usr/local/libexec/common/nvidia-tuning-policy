@@ -84,6 +84,78 @@ def reload_policy() -> None:
         raise RuntimeError('enforced hardware worker policy not observed after reload')
 
 
+def recover_retained_policy(include: Path, record: Path, recovery: Path,
+                            record_recovery: Path) -> None:
+    """Finish an interrupted publication before accepting a new snapshot.
+
+    Both recovery files are created by this root-only helper immediately before
+    the live files change. Restoring them is therefore deterministic and safe
+    to retry after a power loss or parser interruption.
+    """
+    old_include = previous(recovery)
+    old_record = previous(record_recovery)
+    if old_include is None or old_record is None:
+        raise ValueError('incomplete retained NVIDIA policy recovery')
+    if old_include == b'# previous include absent\n':
+        include.unlink(missing_ok=True)
+    else:
+        publish(include, old_include)
+    if old_record == b'# previous record absent\n':
+        record.unlink(missing_ok=True)
+    else:
+        publish(record, old_record)
+    sync_policy_directory()
+    reload_policy()
+    recovery.unlink()
+    record_recovery.unlink()
+    sync_policy_directory()
+
+
+def render_rules(nodes: list[tuple]) -> bytes:
+    """Render the exact AppArmor character-node subset for one snapshot."""
+    return ''.join(
+        f'__INSTALLER_PATH_DIR_DEV__/char/{os.major(row[3])}:{os.minor(row[3])} w,\n'
+        for row in nodes
+    ).encode('ascii')
+
+
+def verify_prepared_policy() -> None:
+    """Verify an existing publication without rewriting or reloading policy.
+
+    The boot unit publishes this policy before the broker starts. Repeating
+    that transaction for every broker restart creates unnecessary recovery
+    windows and can race a late udev refresh. A read-only verification keeps
+    the normal path idempotent while the caller still gets one bounded refresh
+    when device identities have genuinely changed.
+    """
+    sys.path.insert(0, str(LIBRARY))
+    from nvidia_devices import same_device_nodes, snapshot
+
+    include = POLICY / 'nvidia-char'
+    record = POLICY / 'nvidia.json'
+    recovery = POLICY / 'nvidia-char.before'
+    record_recovery = POLICY / 'nvidia.json.before'
+    if any(path.exists() or path.is_symlink()
+           for path in (recovery, record_recovery)):
+        raise ValueError('retained NVIDIA policy recovery requires refresh')
+    rules = previous(include)
+    raw_record = previous(record)
+    if rules is None or raw_record is None:
+        raise ValueError('NVIDIA device policy is unavailable or stale')
+    try:
+        receipt = json.loads(raw_record)
+    except (TypeError, ValueError, UnicodeError) as error:
+        raise ValueError('NVIDIA device policy receipt is invalid') from error
+    nodes = snapshot()
+    if not nodes or not isinstance(receipt, dict) or receipt.get('version') != 1:
+        raise ValueError('NVIDIA device policy is unavailable or stale')
+    if not same_device_nodes(receipt.get('nodes'), nodes):
+        raise ValueError('NVIDIA device policy is unavailable or stale')
+    expected = render_rules(nodes)
+    if rules != expected or receipt.get('rules_sha256') != hashlib.sha256(expected).hexdigest():
+        raise ValueError('NVIDIA device policy is unavailable or stale')
+
+
 def prepare_capabilities() -> None:
     # NVML invokes these same fixed capability requests lazily. Prepare them
     # before taking the worker snapshot, while only this root service has
@@ -105,9 +177,10 @@ def prepare_capabilities() -> None:
                        env={'PATH': '__INSTALLER_PATH_DIR_USR_BIN__:__INSTALLER_PATH_DIR_USR_SBIN__', 'LC_ALL': 'C'})
 
 
-def main() -> int:
-    if sys.argv[1:] or os.geteuid() != 0:
-        raise ValueError("root service with no arguments required")
+def main(arguments: list[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if arguments is None else arguments)
+    if arguments not in ([], ['--verify']) or os.geteuid() != 0:
+        raise ValueError("root service accepts no arguments or the fixed --verify operation")
     protected(LIBRARY)
     for name in ('common.py', 'nvidia_devices.py'):
         info = (LIBRARY / name).lstat()
@@ -132,6 +205,9 @@ def main() -> int:
                 if time.monotonic() >= deadline:
                     return 75
                 time.sleep(0.05)
+        if arguments == ['--verify']:
+            verify_prepared_policy()
+            return 0
         prepare_capabilities()
         nodes = snapshot()
         if not nodes:
@@ -140,13 +216,13 @@ def main() -> int:
         old = previous(include)
         record = POLICY / 'nvidia.json'
         old_record = previous(record)
-        # A retained recovery file blocks another uncertain publication.
         recovery = POLICY / 'nvidia-char.before'
         record_recovery = POLICY / 'nvidia.json.before'
         if any(path.exists() or path.is_symlink() for path in (recovery, record_recovery)):
-            raise ValueError("retained policy recovery requires administrator review")
-        rules = ''.join(f'__INSTALLER_PATH_DIR_DEV__/char/{os.major(row[3])}:{os.minor(row[3])} w,\n'
-                        for row in nodes).encode('ascii')
+            if not all(path.exists() and not path.is_symlink() for path in (recovery, record_recovery)):
+                raise ValueError('incomplete retained NVIDIA policy recovery')
+            recover_retained_policy(include, record, recovery, record_recovery)
+        rules = render_rules(nodes)
         publish(recovery, old if old is not None else b'# previous include absent\n')
         publish(record_recovery, old_record if old_record is not None else b'# previous record absent\n')
         try:

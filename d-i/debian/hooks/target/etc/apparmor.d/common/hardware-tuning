@@ -11,6 +11,7 @@ profile nvidia-tuning-policy __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/nvidia-tun
   __INSTALLER_PATH_DIR_USR__/bin/python3{,.[0-9]*} rix,
   __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/nvidia-tuning-policy r,
   __INSTALLER_PATH_DIR_HARDWARE_TUNING__/{,common.py,nvidia_devices.py} r,
+  __INSTALLER_PATH_DIR_ETC__/{group,nsswitch.conf,passwd} r,
   __INSTALLER_PATH_DIR_ETC__/apparmor/{,**} r,
   __INSTALLER_PATH_DIR_ETC__/apparmor.d/{,**} r,
   __INSTALLER_PATH_DIR_USR_SHARE__/apparmor{,-features}/{,**} r,

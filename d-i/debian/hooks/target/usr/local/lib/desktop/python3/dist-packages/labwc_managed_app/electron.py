@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from .runtime import ANGLE_GL_ARGS, wayland_ozone_args
+from .runtime import (
+    ANGLE_GL_ARGS,
+    NVIDIA_ANGLE_GL_ARGS,
+    NVIDIA_VIDEO_ARGS,
+    wayland_ozone_args,
+)
 
 ELECTRON_OLD_SPACE_SIZE_MB = {
     "bitwarden": 1408,
@@ -122,7 +127,10 @@ def electron_args(app_name: str, mode: str) -> list[str]:
     profile = ELECTRON_PROFILES[app_name]
     features = ("UseOzonePlatform", *profile["features"])
     disabled_features = profile.get("disable_features", ())
-    gl_args = profile.get("gl_args", ANGLE_GL_ARGS)
+    gl_args = profile.get(
+        "gl_args",
+        NVIDIA_ANGLE_GL_ARGS if mode == "nvidia" else ANGLE_GL_ARGS,
+    )
     if mode == "launch":
         args = wayland_ozone_args(
             enable_features=features,
@@ -149,6 +157,7 @@ def electron_args(app_name: str, mode: str) -> list[str]:
             "--enable-gpu-rasterization",
             *gl_args,
             *profile[f"{mode}_extra_args"],
+            *(NVIDIA_VIDEO_ARGS if mode == "nvidia" else ()),
         ]
     )
     return args

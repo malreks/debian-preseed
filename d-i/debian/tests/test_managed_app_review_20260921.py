@@ -47,7 +47,7 @@ class ManagedArgumentReviewTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 argv = browsers.browser_args('vivaldi', mode)
                 self.assertIn('--ozone-platform=wayland', argv)
-                self.assertIn('--use-angle=gl', argv)
+                self.assertIn('--use-angle=' + ('gles' if mode == 'nvidia' else 'gl'), argv)
                 self.assertNotIn('--ignore-gpu-blocklist', argv)
                 self.assertNotIn('--enable-gpu-rasterization', argv)
                 self.assertNotIn('--disable-gpu-driver-bug-workarounds', argv)

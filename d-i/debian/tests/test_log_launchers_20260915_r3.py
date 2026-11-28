@@ -441,7 +441,7 @@ class AppArmorCoverageTests(unittest.TestCase):
             with self.subTest(vivaldi_mode=mode):
                 browser = browsers.browser_args('vivaldi', mode)
                 self.assertIn('--use-gl=angle', browser)
-                self.assertIn('--use-angle=gl', browser)
+                self.assertIn('--use-angle=' + ('gles' if mode == 'nvidia' else 'gl'), browser)
                 self.assertNotIn('--disable-gpu', browser)
 
     def test_thunar_hotkeys_and_files_menu_use_the_same_managed_entrypoint(self):

@@ -94,6 +94,9 @@ APPS = {
     },
     "agenda": {
         "exec": "__INSTALLER_PATH_DIR_USR_LOCAL_BIN__/com.github.dahenson.agenda",
+        # Agenda is a GTK application and does not require GL. Keep its
+        # compositor-independent renderer even when the launcher selects a GPU.
+        "gsk_renderer": "cairo",
         "env": {"GDK_BACKEND": "wayland",
                 "TZ": "Europe/Stockholm",
                 # Agenda explicitly sets a GtkHeaderBar; GTK_CSD alone does
@@ -139,6 +142,7 @@ APPS = {
         "bind_workspace": False,
         "pure_privacy": True,
         "persistent_sandbox": True,
+        "user_media_directory": True,
     },
     "microsoft-edge": {
         "exec": "__INSTALLER_PATH_DIR_USR__/bin/microsoft-edge-stable",
@@ -151,6 +155,7 @@ APPS = {
         "bind_workspace": False,
         "pure_privacy": True,
         "persistent_sandbox": True,
+        "user_media_directory": True,
     },
     "vivaldi": {
         "exec": "__INSTALLER_PATH_DIR_USR__/bin/vivaldi-stable",
@@ -165,6 +170,7 @@ APPS = {
         "bind_workspace": False,
         "pure_privacy": True,
         "persistent_sandbox": True,
+        "user_media_directory": True,
     },
     "code": {
         # Invoke Electron directly. __INSTALLER_PATH_DIR_USR__/bin/code is the CLI wrapper and

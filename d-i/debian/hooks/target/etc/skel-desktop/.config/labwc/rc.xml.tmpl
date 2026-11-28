@@ -360,14 +360,14 @@ __INSTALLER_LABWC_WORKSPACE_KEYBIND_LINES__
 
   <windowRules>
     <windowRule identifier="*" serverDecoration="yes" />
-    <!-- During Tomat breaks, place the two managed surfaces beside each other
-         so the translucent layer-shell countdown cannot hide Agenda. -->
+    <!-- LABWC_TOMAT_LAYOUT_BEGIN -->
     <windowRule identifier="com.ianswope.Calix">
-      <action name="SnapToRegion" region="tomat-calendar" />
+      <action name="AutoPlace" policy="center" />
     </windowRule>
     <windowRule identifier="com.github.dahenson.agenda">
-      <action name="SnapToRegion" region="tomat-agenda" />
+      <action name="AutoPlace" policy="center" />
     </windowRule>
+    <!-- LABWC_TOMAT_LAYOUT_END -->
   </windowRules>
 
   <regions>

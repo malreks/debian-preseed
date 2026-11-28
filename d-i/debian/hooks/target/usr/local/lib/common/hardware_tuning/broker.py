@@ -188,7 +188,13 @@ class Broker:
     async def prepare_nvidia_policy(self) -> None:
         if "nvidia" not in self.selection.vendors or self.nvidia_policy_ready:
             return
-        await self.child([NVIDIA_POLICY], 50)
+        # The boot unit already published the exact alias policy. Verify that
+        # snapshot without opening another write/reload/recovery window. A
+        # single refresh is reserved for a missing or stale device identity.
+        try:
+            await self.child([NVIDIA_POLICY, "--verify"], 15)
+        except TuningError:
+            await self.child([NVIDIA_POLICY], 50)
         self.nvidia_policy_ready = True
 
     async def policy(self, action: str) -> dict:
@@ -256,8 +262,22 @@ class Broker:
 
     async def fault(self, vendor: str, exc: Exception) -> None:
         error = str(exc)
+        # A failed NVIDIA policy transaction has already attempted its own
+        # bounded rollback. Calling restore immediately starts a second
+        # preparation transaction and can preserve the very recovery marker
+        # that the first attempt was repairing. Keep the fault visible and
+        # let the next explicit refresh reconcile it once.
+        retry_recovery = not (
+            vendor == "nvidia"
+            and ("policy restoration unproven" in error
+                 or "retained NVIDIA policy recovery" in error)
+        )
         try:
-            await self.restore(vendor)
+            if retry_recovery:
+                await self.restore(vendor)
+            else:
+                self.recovery_pending.add(vendor)
+                raise TuningError("NVIDIA policy refresh is pending")
         except Exception as recovery:
             self.recovery_pending.add(vendor)
             error += "; recovery still pending: " + str(recovery)

@@ -144,7 +144,11 @@ def systemctl(config: dict, verb: str, selected: list[str]) -> subprocess.Comple
     args = ['__INSTALLER_PATH_DIR_USR__/bin/systemctl', '--system', '--no-pager', '--no-legend', verb]
     if verb == 'show':
         args += ['--property=Id,LoadState,ActiveState,SubState,Result']
-    return command([*args, '--', *selected], 200 if verb != 'show' else 15)
+    # The client profile uses bounded soft NFS retries. Keep an operator
+    # toggle from waiting on a stale systemd mount job for the generic 200 s
+    # command budget.
+    timeout = 30 if verb == 'stop' else 200 if verb != 'show' else 15
+    return command([*args, '--', *selected], timeout)
 
 
 def mount_unit(path: str) -> str:

@@ -149,6 +149,9 @@ desktop_enable_target_services() {
   desktop_mask_unit_if_available systemd-journald-audit.socket system
   # 3proxy runs only inside managed browser/torrent namespaces, never on the host.
   desktop_mask_unit_if_available 3proxy.service system
+  # Netavark's firewalld reload hook is irrelevant on the managed nftables
+  # profile and otherwise leaves firstboot validation reporting a failed unit.
+  desktop_mask_unit_if_available netavark-firewalld-reload.service system
   desktop_mask_unit_if_available fwupd-refresh.service system
   desktop_mask_unit_if_available fwupd-refresh.timer system
   desktop_disable_unit_if_available mpris-proxy.service user

@@ -1128,7 +1128,7 @@ def build_environment(app_name: str, mode: str) -> dict[str, str]:
     renderer = app.get("gsk_renderer", "opengl")
     if renderer not in {"opengl", "cairo"}:
         fail("invalid managed GTK renderer policy")
-    if mode in {"intel", "nvidia"}:
+    if mode in {"intel", "nvidia"} and renderer != "cairo":
         renderer = "opengl"
     env["GSK_RENDERER"] = renderer
     if renderer == "cairo":

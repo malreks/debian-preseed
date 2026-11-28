@@ -20,7 +20,10 @@ MANAGED_PATH = "__INSTALLER_PATH_DIR_USR_LOCAL_SBIN__:__INSTALLER_PATH_DIR_USR_L
 # private compatibility path imports these same unchanged hint values.
 INTEL_ACCELERATION_ENV = {"LIBVA_DRIVER_NAME": "iHD"}
 NVIDIA_ACCELERATION_ENV = {
-    "GBM_BACKEND": "nvidia-drm", "LIBVA_DRIVER_NAME": "nvidia",
+    # NVIDIA's desktop EGL/GBM path is independent of VA-API. Forcing the
+    # optional nvidia_drv_video module makes Chromium/Electron lose their
+    # renderer on drivers that do not provide that module.
+    "GBM_BACKEND": "nvidia-drm",
     "NVD_BACKEND": "direct", "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
     "__NV_PRIME_RENDER_OFFLOAD": "1",
 }
@@ -62,6 +65,11 @@ ANGLE_GL_ARGS = (
     "--use-gl=angle",
     "--use-angle=gl",
 )
+NVIDIA_ANGLE_GL_ARGS = (
+    "--use-gl=angle",
+    "--use-angle=gles",
+)
+NVIDIA_VIDEO_ARGS = ("--disable-accelerated-video-decode",)
 MANAGED_NO_VULKAN_ENVIRONMENT = {
     "ANGLE_DEFAULT_PLATFORM": "gl",
     "GSK_RENDERER": "opengl",

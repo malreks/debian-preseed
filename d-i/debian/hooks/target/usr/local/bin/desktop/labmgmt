@@ -103,6 +103,47 @@ run_gitops_menu() {
   done
 }
 
+run_download_action() {
+  case "$1" in
+    'Files Downloader')
+      run_tool __INSTALLER_PATH_DIR_USR__/bin/python3 \
+        __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/labwc-download-files.py
+      ;;
+    'Telegram Fetch')
+      run_tool __INSTALLER_PATH_DIR_USR__/bin/python3 \
+        __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/labwc-telegram-fetch.py
+      ;;
+    'Torrent Downloader')
+      run_tool __INSTALLER_PATH_DIR_USR__/bin/python3 \
+        __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/labwc-torrent-download.py
+      ;;
+    *) printf '%s: unknown download action\n' "$PROG" >&2; return 64 ;;
+  esac
+}
+
+run_download_manager() {
+  require_command __INSTALLER_PATH_DIR_USR__/bin/fzf || return "$?"
+  require_command __INSTALLER_PATH_DIR_USR__/bin/python3 || return "$?"
+  while :; do
+    action=$(
+      printf '%s\n' \
+        'Files Downloader' 'Telegram Fetch' 'Torrent Downloader' 'Back' |
+        choose 'Download Manager'
+    ) || {
+      status=$?
+      case "$status" in 1|130) return 0 ;; *) return "$status" ;; esac
+    }
+    case "$action" in
+      Back|'') return 0 ;;
+    esac
+    if run_download_action "$action"; then :; else
+      status=$?
+      printf '%s: %s exited with status %s\n' "$PROG" "$action" "$status" >&2
+    fi
+    pause
+  done
+}
+
 run_selected() {
   case "$1" in
     'Key Manager') run_tool __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/key-manager ;;
@@ -114,6 +155,7 @@ run_selected() {
       ;;
     GitOps) run_gitops_menu ;;
     'AI & Copilots') run_tool __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/labwc-ai-copilots ;;
+    'Download Manager') run_download_manager ;;
     'YouTube Downloader') run_tool __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/youtube-dl --menu ;;
     'XSSH Retrieve') run_tool __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/xssh-retrieve --menu ;;
     'XSSH Send') run_tool __INSTALLER_PATH_DIR_USR_LOCAL_BIN__/xssh-send --menu ;;
@@ -165,7 +207,8 @@ while :; do
   selection=$(
     printf '%s\n' \
       'Key Manager' 'GitBuild' 'Debug System' 'APT Repository' 'GitOps' \
-      'AI & Copilots' 'YouTube Downloader' 'XSSH Retrieve' 'XSSH Send' 'Exit' |
+        'AI & Copilots' 'Download Manager' 'YouTube Downloader' \
+        'XSSH Retrieve' 'XSSH Send' 'Exit' |
       choose 'Lab Management'
   ) || {
     status=$?

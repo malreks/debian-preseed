@@ -42,6 +42,20 @@ stage_target_conditional_apt_refresh_assets() {
   fi
 }
 
+storage_mask_apt_timer_if_available() {
+  storage_apt_unit=$1
+  storage_apt_mask_path="${TARGET_ROOT}${DIR_SYSTEMD_SYSTEM}/${storage_apt_unit}"
+  [ -L "$storage_apt_mask_path" ] &&
+    [ "$(readlink "$storage_apt_mask_path")" = __INSTALLER_PATH_DIR_DEV__/null ] && return 0
+  target_systemd_unit_path "$storage_apt_unit" system >__INSTALLER_PATH_DIR_DEV__/null 2>&1 || return 0
+  unstage_target_systemd_unit_enabled "$storage_apt_unit" system
+  install -d -m 0755 "${TARGET_ROOT}${DIR_SYSTEMD_SYSTEM}"
+  ln -sfn __INSTALLER_PATH_DIR_DEV__/null "$storage_apt_mask_path"
+  [ -L "$storage_apt_mask_path" ] &&
+    [ "$(readlink "$storage_apt_mask_path")" = __INSTALLER_PATH_DIR_DEV__/null ] ||
+    installer_fatal "failed to mask target system timer: ${storage_apt_unit}"
+}
+
 validate_target_tmpfiles_policy_path() {
   case "${1:-}" in
     /*) ;;
@@ -137,6 +151,25 @@ stage_target_common_storage_maintenance_assets() {
     grep -Fxq 'd __INSTALLER_PATH_DIR_VAR__/tmp 1777 root root 30d' ${TARGET_ROOT}${DIR_ETC}/tmpfiles.d/tmp.conf ||
     installer_fatal "managed temporary-directory tmpfiles policy is incomplete"
   stage_target_apt_login_policy_assets
+  case "${UNATTENDED_UPGRADES_ENABLE:-}" in
+    true)
+      # A profile change is never inferred from the target. Remove only the
+      # installer-owned override when a retry uses an enabled profile.
+      remove_target_asset "__INSTALLER_PATH_DIR_ETC__/apt/apt.conf.d/99unattended-upgrades-disabled"
+      ;;
+    false)
+      # Keep the authored 20/52 APT policy available for inspection and
+      # explicit manual use, then make the later override authoritative.
+      stage_target_asset \
+        "$(installer_repo_file_value hooks/target/etc/apt/apt.conf.d/99unattended-upgrades-disabled)" \
+        "__INSTALLER_PATH_DIR_ETC__/apt/apt.conf.d/99unattended-upgrades-disabled" 0644 || return 1
+      storage_mask_apt_timer_if_available apt-daily.timer
+      storage_mask_apt_timer_if_available apt-daily-upgrade.timer
+      ;;
+    *)
+      installer_fatal 'unattended-upgrades policy is missing from the selected host profile'
+      ;;
+  esac
   render_target_template "$TMP_ENV_DIR/apt-daily.override.conf.tmpl" "${TARGET_ROOT}${FILE_APT_DAILY_SERVICE_OVERRIDE}" 0644
   stage_target_asset "$(installer_repo_file_value scripts/late/assets/etc/apt/listchanges.conf.installer-base)" "${FILE_APT_LISTCHANGES_CONF}" 0644
   stage_target_asset "$(installer_repo_file_value hooks/target/etc/systemd/common/system/fstrim.service.d/override.conf)" "${FILE_FSTRIM_SERVICE_OVERRIDE}" 0644
@@ -195,6 +228,14 @@ sanitize_target_xfs_scrub_systemd_units() {
     stage_target_asset \
       "$(installer_repo_file_value hooks/target/etc/systemd/common/system/xfs_healer_start.service.d/20-refresh-unit-cache.conf)" \
       __INSTALLER_PATH_DIR_SYSTEMD_SYSTEM_XFS_HEALER_START_DROPIN__/20-refresh-unit-cache.conf 0644 || return 1
+  fi
+  if target_systemd_unit_path xfs_healer@.service system >__INSTALLER_PATH_DIR_DEV__/null 2>&1; then
+    stage_target_asset \
+      "$(installer_repo_file_value hooks/target/usr/local/libexec/common/xfs-healer-allowlist)" \
+      __INSTALLER_PATH_DIR_USR_LOCAL_LIBEXEC__/common/xfs-healer-allowlist 0755 || return 1
+    stage_target_asset \
+      "$(installer_repo_file_value hooks/target/etc/systemd/common/system/xfs_healer@.service.d/20-managed-mounts.conf)" \
+      __INSTALLER_PATH_DIR_SYSTEMD_SYSTEM__/xfs_healer@.service.d/20-managed-mounts.conf 0644 || return 1
   fi
 }
 

@@ -251,7 +251,7 @@ def main(
             MANAGED_DEFAULTS_PATH
         )
         mode = default_mode if options.mode == "auto" else options.mode
-        validate_acceleration_mode("launch" if mode == "temporary" else mode, acceleration_availability)
+        validate_acceleration_mode("intel" if mode == "temporary" else mode, acceleration_availability)
 
         with event_context(mode=mode):
             app = APPS[options.application]

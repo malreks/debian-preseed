@@ -528,7 +528,7 @@ def devices_policy():
         module.reload_policy = lambda: (_ for _ in ()).throw(RuntimeError('injected restoration failure'))
         raises(RuntimeError, module.main)
         assert len(list(policy.glob('*.before'))) == 2
-        raises(ValueError, module.main)  # Retained evidence blocks republishing.
+        raises(RuntimeError, module.main)  # Retained evidence is retried through deterministic recovery.
     assert common is sys.modules['common']
     return {'private_guest_character_nodes': True, 'real_nvidia_devices': False,
             'reloads_injected': True, 'rollback_bytes_restored': True, 'uncertain_evidence_retained': True}

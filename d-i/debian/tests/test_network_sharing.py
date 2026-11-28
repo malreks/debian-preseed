@@ -200,7 +200,7 @@ class SettingsTests(unittest.TestCase):
         for name in ('NFS_MNT_CLIENT_TARGET_SHARE_OPTS',):
             for option in values[name].split(','):
                 invalid.append((name, ','.join(o for o in values[name].split(',') if o != option)))
-            for extra in ('exec', 'suid', 'dev', 'soft', 'rw,ro', 'auto', 'noauto', 'x-systemd.automount', 'x-systemd.idle-timeout=1s',
+            for extra in ('exec', 'suid', 'dev', 'hard', 'rw,ro', 'auto', 'noauto', 'x-systemd.automount', 'x-systemd.idle-timeout=1s',
                           'x-systemd.requires=/tmp/unsafe', 'noexec', 'rw\nroot'):
                 invalid.append((name, values[name] + ',' + extra))
         for name, value in invalid:
@@ -325,7 +325,7 @@ class SettingsTests(unittest.TestCase):
             self.assertIn('rslave', rows[1][3].split(','))
             if client == 'true':
                 self.assertEqual(rows[-1][:3], ['192.168.50.212:/', '/data/sharing/nfs-client', 'nfs'])
-                self.assertTrue({'hard', 'noauto', 'nosuid', 'nodev', 'noexec', 'sec=sys'} <= set(rows[-1][3].split(',')))
+                self.assertTrue({'soft', 'softerr', 'timeo=50', 'retrans=2', 'noauto', 'nosuid', 'nodev', 'noexec', 'sec=sys'} <= set(rows[-1][3].split(',')))
                 self.assertIn('ro' if ro == 'true' else 'rw', rows[-1][3].split(','))
 
     def test_published_configuration_and_menu_use_mount_units_without_autofs(self):
@@ -1024,7 +1024,7 @@ class TargetFilesystemTests(unittest.TestCase):
         self.assertFalse((self.root/'etc/systemd/system/nfs-server.service.d').exists())
         self.assertEqual((self.root/'etc/modules-load.d/60-network-sharing.conf').read_text(), 'sunrpc\nnfs\nnfsv4\n')
         fstab = (self.root/'etc/fstab').read_text()
-        self.assertIn('ro,hard', fstab)
+        self.assertIn('ro,soft', fstab)
         binds = [line.split() for line in fstab.splitlines() if line.strip() and not line.startswith('#')]
         self.assertIn('ro', binds[-1][3].split(','))
 

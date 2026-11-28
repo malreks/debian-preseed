@@ -87,7 +87,7 @@ MANAGED_EXECUTABLE_ALIASES = {
 }
 
 
-def electron_command(arguments: list[str]) -> list[str]:
+def electron_command(arguments: list[str], mode: str = "launch") -> list[str]:
     """Retain vendor arguments/field-code expansions, without policy overrides."""
     for argument in arguments[1:]:
         key = argument.split("=", 1)[0]
@@ -100,9 +100,12 @@ def electron_command(arguments: list[str]) -> list[str]:
     # Do not pretend flags appended to a shell script become Electron switches.
     if Path(arguments[0]).name in {"sh", "bash", "dash", "zsh", "fish"}:
         fail("Electron desktop Exec must name the executable, not a shell -c script")
+    from .runtime import NVIDIA_ANGLE_GL_ARGS, NVIDIA_VIDEO_ARGS
+    gl_args = NVIDIA_ANGLE_GL_ARGS if mode == "nvidia" else ANGLE_GL_ARGS
     enforced = [
         *wayland_ozone_args(enable_features=("UseOzonePlatform", "WebRTCPipeWireCapturer")),
-        *ANGLE_GL_ARGS, "--enable-gpu-rasterization", "--disable-setuid-sandbox",
+        *gl_args, "--enable-gpu-rasterization", "--disable-setuid-sandbox",
+        *(NVIDIA_VIDEO_ARGS if mode == "nvidia" else ()),
     ]
     controlled = {item.split("=", 1)[0] for item in enforced}
     remaining = []
@@ -300,7 +303,8 @@ def run_temporary_generic(arguments: list[str], environment: dict[str, str], mod
         bwrap, "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid",
         "--unshare-ipc", "--unshare-uts", "--uid", str(uid), "--gid", str(gid),
         "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
-        "--tmpfs", home, "--tmpfs", "/tmp", "--tmpfs", sandbox_runtime,
+        "--tmpfs", "/home", "--dir", home, "--chmod", "0700", home,
+        "--tmpfs", "/tmp", "--tmpfs", sandbox_runtime,
         "--bind", wayland, f"{sandbox_runtime}/{display}",
         "--bind", str(bus), f"{sandbox_runtime}/bus",
         "--chdir", home, "--cap-drop", "ALL", "--clearenv",
@@ -393,7 +397,7 @@ def run_configured_network(arguments: list[str]) -> int:
     if selected_gpu is not None:
         selected_gpu.apply_environment(environment)
     if options.kind == "electron":
-        payload = electron_command(payload)
+        payload = electron_command(payload, options.mode)
         if selected_gpu is not None:
             payload = selected_gpu.chromium_arguments(payload)
     policy = configured_network_policy(options.app)
@@ -666,7 +670,7 @@ def main(kind: str, argv: list[str] | None = None) -> int:
         if len(parsed) != 2 or parsed[0] != WRAPPERS[kind] or parsed[1] not in {"launch", "intel", "nvidia"}:
             fail(f"invalid default command for {kind} applications")
         mode = parsed[1]
-    gpu_mode = "launch" if mode == "temporary" else mode
+    gpu_mode = "intel" if mode == "temporary" else mode
     validate_acceleration_mode(gpu_mode, availability)
     arguments = unwrap_env(arguments, environment)
     if not arguments:
@@ -682,6 +686,12 @@ def main(kind: str, argv: list[str] | None = None) -> int:
         fail("recursive desktop wrapper command")
     arguments[0] = executable
     environment.update(MANAGED_NATIVE_OPENGL_ENVIRONMENT)
+    if Path(executable).name == "pavucontrol":
+        # GTK's GL renderer has no usable EGL configuration on this managed
+        # Wayland stack. Pavucontrol is a control panel, so Cairo preserves
+        # its UI without adding a GPU dependency or changing other clients.
+        environment["GSK_RENDERER"] = "cairo"
+        environment["GDK_DISABLE"] = "vulkan,gl,egl"
     # A vendor env prefix cannot replace the requested closed debug profile.
     diagnostics.apply(environment)
     environment.update(INTEL_ACCELERATION_ENV if gpu_mode == "intel" else NVIDIA_ACCELERATION_ENV if gpu_mode == "nvidia" else {})
@@ -690,7 +700,7 @@ def main(kind: str, argv: list[str] | None = None) -> int:
     if network_command is not None:
         arguments = network_command
     elif kind == "electron":
-        arguments = electron_command(arguments)
+        arguments = electron_command(arguments, gpu_mode)
     if network_command is None:
         selected_gpu = gpu.select(gpu_mode)
         if selected_gpu is not None:

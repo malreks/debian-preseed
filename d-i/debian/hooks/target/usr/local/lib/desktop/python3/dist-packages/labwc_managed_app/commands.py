@@ -145,7 +145,8 @@ def validate_managed_arguments(mode: str, extra_args: list[str], *, app_name: st
         ):
             fail(f"normal launch accepts Wayland flags only, not GPU overrides: {argument}")
         if mode in {"intel", "nvidia"}:
-            if normalized.startswith("--use-angle=") and normalized != "--use-angle=gl":
+            expected_angle = "gles" if mode == "nvidia" else "gl"
+            if normalized.startswith("--use-angle=") and normalized != "--use-angle=" + expected_angle:
                 fail(f"refusing ANGLE override outside the managed OpenGL path: {argument}")
             if normalized.startswith("--use-gl=") and normalized != "--use-gl=angle":
                 fail(f"refusing GL override outside the managed ANGLE path: {argument}")

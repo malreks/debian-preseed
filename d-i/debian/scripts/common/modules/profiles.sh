@@ -23,6 +23,10 @@ installer_profile_plan_policy() (
     case "$policy_codex_only" in true|false) ;; *) installer_fatal 'invalid server Codex enable policy' ;; esac
   fi
   case "${SSH_SERVER_ENABLE:-}" in true|false) ;; *) installer_fatal 'invalid SSH enable policy' ;; esac
+  case "${UNATTENDED_UPGRADES_ENABLE:-}" in
+    true|false) ;;
+    *) installer_fatal 'unattended-upgrades policy must be explicit true or false' ;;
+  esac
   policy_port=${SSH_SERVER_PORT:?explicit SSH port required}
   case "$policy_port" in ''|*[!0-9]*) installer_fatal 'invalid SSH port' ;; esac
   [ "$policy_port" -ge 30000 ] && [ "$policy_port" -le 40000 ] || installer_fatal 'SSH port must be 30000..40000'
