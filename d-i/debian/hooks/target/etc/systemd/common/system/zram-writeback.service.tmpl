@@ -1,9 +1,24 @@
 [Unit]
 Description=Compatibility alias for the zram controller
-Requires=zram-controller.service
-After=zram-controller.service
+After=zram-setup.service zram-controller.service
+Requires=zram-setup.service zram-controller.service
+BindsTo=zram-setup.service
+PartOf=zram-setup.service
+Before=swap.target
 
 [Service]
 Type=oneshot
+PrivatePIDs=yes
+PrivateUsers=no
+ProcSubset=all
+KillMode=control-group
+TimeoutStopSec=20s
+RuntimeDirectory=zram
+RuntimeDirectoryMode=0750
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+OOMPolicy=stop
 ExecStart=/bin/true
 RemainAfterExit=yes

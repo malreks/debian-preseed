@@ -15,7 +15,8 @@ use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 
 use Zram::AtomicFile qw(write_atomic_text);
 use Zram::Config qw(cfg cfg_default);
-use Zram::Budget qw(refresh_daily_writeback_budget writeback_budget_pages_available);
+use Zram::Command::Writeback;
+use Zram::Budget qw(refresh_daily_writeback_budget);
 use Zram::Control qw(control_socket_path);
 use Zram::Daemon::Controller;
 use Zram::Device qw(render_status_json);
@@ -27,8 +28,8 @@ use Zram::Policy qw(run_maintenance);
 use Zram::Pressure qw(determine_pressure_state);
 use Zram::Procfs qw(proc_path);
 use Zram::Tuning qw(apply_writeback_batch_size);
-use Zram::Sysfs qw(writeback_spec operation_accepted read_first_line);
-use Zram::Types qw(validate_writeback_spec count_page_index_spec_pages);
+use Zram::Sysfs qw(read_first_line);
+use Zram::Types qw(is_valid_writeback_spec);
 
 our @EXPORT_OK = qw(run_daemon);
 
@@ -128,7 +129,8 @@ sub _queue_request {
     }
     if ($request =~ /\Awriteback-spec\s+(.+)\z/) {
         my $spec = $1;
-        validate_writeback_spec('controller writeback request', $spec, 0, cfg('ZRAM_WRITEBACK_SPEC_MAX_BYTES'));
+        is_valid_writeback_spec($spec, 0, cfg('ZRAM_WRITEBACK_SPEC_MAX_BYTES'))
+            or return undef;
         $pending->{writeback} = $spec;
         return 'ok queued';
     }
@@ -224,15 +226,9 @@ sub _run_queued {
     if (defined $pending->{writeback}) {
         my $spec = delete $pending->{writeback};
         refresh_daily_writeback_budget();
-        my $available = writeback_budget_pages_available();
-        my $pages = count_page_index_spec_pages('controller writeback request', $spec);
-        if (defined($available) && $pages > $available) {
-            log_msg('warning', "controller writeback request suppressed by durable budget pages=$pages available=$available");
-            return 1;
-        }
-        my $result = writeback_spec($spec);
-        operation_accepted($result) or fatal('controller writeback request was rejected');
-        refresh_daily_writeback_budget();
+        my $status = Zram::Command::Writeback->new(strict => 0)->execute($spec);
+        log_msg('warning', "controller writeback request deferred status=$status") if $status != 0;
+        refresh_daily_writeback_budget() if $status == 0;
         return 1;
     }
     if (defined $pending->{state}) {

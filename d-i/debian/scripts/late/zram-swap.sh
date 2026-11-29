@@ -164,6 +164,8 @@ stage_target_zram_assets() {
   stage_target_asset "$(installer_repo_file_value hooks/target/usr/local/libexec/common/zram-controller.tmpl)" "${FILE_ZRAM_CONTROLLER_HELPER}" 0755
   render_target_template "$TMP_ENV_DIR/zram-setup.service.tmpl" "${TARGET_ROOT}${FILE_ZRAM_SETUP_SERVICE}" 0644
   render_target_template "$TMP_ENV_DIR/zram-controller.service.tmpl" "${TARGET_ROOT}${FILE_ZRAM_CONTROLLER_SERVICE}" 0644
+  stage_target_asset "$(installer_repo_file_value hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl)" "${FILE_ZRAM_WRITEBACK_SERVICE}" 0644
+  stage_target_asset "$(installer_repo_file_value hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl)" "${FILE_ZRAM_WRITEBACKD_SERVICE}" 0644
 
   configure_target_zram_runtime_state
 }

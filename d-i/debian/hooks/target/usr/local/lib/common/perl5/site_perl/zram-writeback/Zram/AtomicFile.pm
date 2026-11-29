@@ -4,7 +4,7 @@ use strict;
 use warnings;
 
 use Exporter qw(import);
-use Fcntl qw(F_GETFD F_SETFD FD_CLOEXEC);
+use Fcntl qw(F_GETFD F_SETFD FD_CLOEXEC O_DIRECTORY O_RDONLY);
 use File::Basename qw(basename dirname);
 use File::Temp qw(tempfile);
 use IO::Handle qw();
@@ -80,6 +80,13 @@ sub write_atomic_text {
         or _abort(undef, $temporary, "failed to set final permissions on $temporary: $!");
     rename $temporary, $path
         or _abort(undef, $temporary, "failed to atomically install $path: $!");
+
+    sysopen my $directory_fh, $directory, O_RDONLY | O_DIRECTORY
+        or fatal("failed to open atomic write directory $directory: $!");
+    my $directory_synced = $directory_fh->sync();
+    my $directory_closed = close $directory_fh;
+    $directory_synced && $directory_closed
+        or fatal("failed to sync atomic write directory $directory: $!");
 
     my @installed = lstat($path);
     @installed && -f _ && !-l _

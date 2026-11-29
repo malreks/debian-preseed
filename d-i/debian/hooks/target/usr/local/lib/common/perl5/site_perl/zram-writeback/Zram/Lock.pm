@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use Exporter qw(import);
+use Errno qw(EEXIST);
 use Fcntl qw(:DEFAULT :flock F_GETFD F_SETFD FD_CLOEXEC O_NOFOLLOW);
 use File::Basename qw(dirname);
 use Zram::Config qw(cfg cfg_default);
@@ -17,7 +18,7 @@ sub ensure_runtime_dir {
     my $dir = cfg('ZRAM_RUNTIME_DIR');
     validate_abs_path('runtime_dir', $dir);
     if (!-d $dir) {
-        mkdir $dir, 0750 or fatal("failed to create zram runtime dir $dir: $!");
+        mkdir $dir, 0750 or $! == EEXIST or fatal("failed to create zram runtime dir $dir: $!");
     }
     my @st = lstat($dir) or fatal("failed to stat zram runtime dir $dir: $!");
     -l _ and fatal("zram runtime dir must not be a symlink: $dir");
@@ -32,7 +33,7 @@ sub _ensure_lock_parent {
     my $dir = dirname($path);
     validate_abs_path('lock parent', $dir);
     if (!-d $dir) {
-        mkdir $dir, 0750 or fatal("failed to create zram lock parent $dir: $!");
+        mkdir $dir, 0750 or $! == EEXIST or fatal("failed to create zram lock parent $dir: $!");
     }
     my @st = lstat($dir) or fatal("failed to stat zram lock parent $dir: $!");
     -l _ and fatal("zram lock parent must not be a symlink: $dir");

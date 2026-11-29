@@ -10,12 +10,13 @@ our @EXPORT_OK = qw(
   ensure_uint ensure_positive_uint ensure_sint ensure_percent ensure_bool
   decimal_to_millionths ensure_probability_millionths ensure_psi_millionths
   validate_device_path validate_abs_path validate_page_index_spec validate_writeback_spec
+  is_valid_writeback_spec
   count_page_index_spec_pages
 );
 
 sub ensure_uint {
     my ($label, $value) = @_;
-    defined $value && $value =~ /\A[0-9]+\z/
+    defined $value && $value =~ /\A[0-9]{1,20}\z/
         or fatal("$label must be an integer, got '" . (defined $value ? $value : 'unset') . "'");
     return 0 + $value;
 }
@@ -29,7 +30,7 @@ sub ensure_positive_uint {
 
 sub ensure_sint {
     my ($label, $value) = @_;
-    defined $value && $value =~ /\A-?[0-9]+\z/
+    defined $value && $value =~ /\A-?[0-9]{1,20}\z/
         or fatal("$label must be an integer, got '" . (defined $value ? $value : 'unset') . "'");
     return 0 + $value;
 }
@@ -77,6 +78,8 @@ sub validate_device_path {
     my ($label, $value) = @_;
     defined $value && $value =~ m{\A/dev/[A-Za-z0-9_./:+-]+\z}
         or fatal("$label must be an absolute /dev path, got '" . (defined $value ? $value : 'unset') . "'");
+    $value !~ m{(?:\A|/)\.\.(?:/|\z)}
+        or fatal("$label must not contain parent-directory components");
 }
 
 sub validate_abs_path {
@@ -142,6 +145,34 @@ sub validate_writeback_spec {
         }
         fatal("$label contains unsupported writeback token: $token");
     }
+}
+
+sub is_valid_writeback_spec {
+    my ($value, $page_index_only, $max_bytes) = @_;
+    return 0 if !defined($value) || $value eq '' || !defined($max_bytes);
+    return 0 if $max_bytes !~ /\A[0-9]+\z/ || length($value) > $max_bytes;
+    return 0 if $value =~ /[\x00-\x1f\x7f]/;
+
+    my @tokens = grep { length($_) } split /\s+/, $value;
+    return 0 if !@tokens;
+    for my $token (@tokens) {
+        if (!$page_index_only && $token =~ /\Atype=(?:idle|huge|huge_idle|incompressible)\z/) {
+            next;
+        }
+        if ($token =~ /\Apage_index=([0-9]{1,20})\z/) {
+            next;
+        }
+        if ($token =~ /\Apage_indexes=([0-9]{1,20})-([0-9]{1,20})\z/) {
+            my ($low, $high) = ($1, $2);
+            $low =~ s/\A0+(?=\d)//;
+            $high =~ s/\A0+(?=\d)//;
+            return 0 if length($low) > length($high)
+                || (length($low) == length($high) && $low gt $high);
+            next;
+        }
+        return 0;
+    }
+    return 1;
 }
 
 1;

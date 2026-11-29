@@ -5,6 +5,7 @@ use warnings;
 
 use Moo;
 use MooX::StrictConstructor;
+use MooX::Types::MooseLike::Base qw(Bool);
 
 use Exporter qw(import);
 use Zram::Config qw(cfg);
@@ -19,13 +20,22 @@ use Zram::Types qw(validate_writeback_spec count_page_index_spec_pages);
 
 our @EXPORT_OK = qw(run);
 
+has strict => (is => 'ro', isa => Bool, default => sub { 1 });
+
+sub _reject {
+    my ($self, $message) = @_;
+    fatal($message) if $self->strict();
+    log_msg('warning', $message);
+    return 75;
+}
+
 sub run {
     return __PACKAGE__->new()->execute(@_);
 }
 
 sub execute {
     my ($self, @args) = @_;
-    @args or fatal('usage: zram-writeback writeback-spec <spec...>');
+    @args or return $self->_reject('usage: zram-writeback writeback-spec <spec...>');
     my $spec = join(' ', @args);
     validate_writeback_spec(
         'writeback-spec',
@@ -33,32 +43,39 @@ sub execute {
         0,
         cfg('ZRAM_WRITEBACK_SPEC_MAX_BYTES'),
     );
-    cfg('ZRAM_WRITEBACK_ENABLED') or fatal('zram writeback is disabled');
+    cfg('ZRAM_WRITEBACK_ENABLED') or return $self->_reject('zram writeback is disabled');
     # This diagnostic command is an explicit operator request, not automatic
     # cold maintenance. It still cannot bypass an I/O-pressure admission cap.
     my ($state) = determine_pressure_state();
+    $state eq 'degraded'
+        and return $self->_reject('zram pressure telemetry is degraded; explicit writeback is deferred');
     $state = 'pressure' if $state eq 'normal';
     my $io = io_pressure_snapshot();
     my $tuning = apply_writeback_batch_size($state, $io);
     my $budget = writeback_budget_pages_available();
-    defined $budget && $budget <= 0 and fatal('zram writeback budget exhausted');
+    defined $budget && $budget <= 0 and return $self->_reject('zram writeback budget exhausted');
     my $limit = writeback_pass_pages_for_state($state, $budget, $io);
     if ($io->{throttle}) {
         $spec !~ /(?:\A|\s)type=/
-            or fatal('I/O pressure requires bounded page indexes; use run for automatic cold-page selection');
+            or return $self->_reject('I/O pressure requires bounded page indexes; use run for automatic cold-page selection');
         if (!$tuning->{applied} && $limit > $tuning->{effective_batch_size}) {
             $limit = $tuning->{effective_batch_size};
         }
         my $pages = count_page_index_spec_pages('writeback-spec', $spec, cfg('ZRAM_WRITEBACK_SPEC_MAX_BYTES'));
         $pages <= $limit
-            or fatal("I/O pressure limits this explicit writeback request to $limit pages");
+            or return $self->_reject("I/O pressure limits this explicit writeback request to $limit pages");
     }
     log_msg('info', 'zram explicit writeback admission state=' . $state . ' ' .
         io_pressure_log_fields($io) . ' batch_size=' . $tuning->{effective_batch_size} .
         ' batch_applied=' . $tuning->{applied} .
         ' io_page_limit=' . ($io->{throttle} ? $limit : 'not-throttled'));
     my $result = writeback_spec($spec);
-    operation_accepted($result) or fatal('zram writeback sysfs trigger rejected all candidate values');
+    if (!operation_accepted($result) && ref($result) eq 'HASH' && $result->{retryable}) {
+        log_msg('warning', 'zram explicit writeback received EAGAIN; retrying once');
+        $result = writeback_spec($spec);
+    }
+    operation_accepted($result)
+        or return $self->_reject('zram writeback sysfs trigger rejected all candidate values');
     return 0;
 }
 

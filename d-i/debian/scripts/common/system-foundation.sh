@@ -28,13 +28,17 @@ case "$ZRAM_BACKING_RAW_PARTUUID" in ''|*[!a-fA-F0-9-]*) installer_fatal 'invali
 if [ "$(readlink -f "$ZRAM_BACKING_RAW_DEVICE")" = "$(readlink -f "$DEV_PART_RAW_SWAP")" ]; then
   installer_fatal 'zram backing partition must differ from fallback swap partition'
 fi
-if grep -F " $ZRAM_BACKING_RAW_DEVICE " /proc/swaps >/dev/null 2>&1 ||
-  grep -F " $ZRAM_BACKING_RAW_DEVICE " /proc/mounts >/dev/null 2>&1; then
+if awk -v target="$ZRAM_BACKING_RAW_DEVICE" 'NR > 1 && $1 == target { found = 1 } END { exit found ? 0 : 1 }' /proc/swaps ||
+  awk -v target="$ZRAM_BACKING_RAW_DEVICE" '$1 == target { found = 1 } END { exit found ? 0 : 1 }' /proc/mounts; then
   installer_fatal 'zram backing partition is already mounted or active swap'
 fi
-if wipefs -n --noheadings "$ZRAM_BACKING_RAW_DEVICE" 2>__INSTALLER_PATH_DIR_DEV__/null | grep -q '[^[:space:]]'; then
+zram_wipefs_probe=$(wipefs -n --noheadings "$ZRAM_BACKING_RAW_DEVICE" 2>__INSTALLER_PATH_DIR_DEV__/null) ||
+  installer_fatal 'unable to inspect zram backing signatures'
+case "$zram_wipefs_probe" in
+  *[![:space:]]*)
   installer_fatal 'zram backing partition has an existing signature; refusing implicit ownership'
-fi
+  ;;
+esac
 ZRAM_ENABLE=1
 # Unit dependencies and sysfs names are derived from the canonical layout,
 # rather than requiring redundant fields in every host profile.
@@ -105,6 +109,8 @@ installer_stage_profile_file hooks/target/usr/local/libexec/common/zram-writebac
 installer_stage_profile_file hooks/target/usr/local/libexec/common/zram-controller.tmpl "$FILE_ZRAM_CONTROLLER_HELPER" 0755
 installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-setup.service.tmpl "$FILE_ZRAM_SETUP_SERVICE" 0644
 installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-controller.service.tmpl "$FILE_ZRAM_CONTROLLER_SERVICE" 0644
+installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-writeback.service.tmpl "$FILE_ZRAM_WRITEBACK_SERVICE" 0644
+installer_stage_profile_file hooks/target/etc/systemd/common/system/zram-writebackd.service.tmpl "$FILE_ZRAM_WRITEBACKD_SERVICE" 0644
 # Create the root-owned state directory before the explicit provisioning
 # transaction writes its durable identity record.
 run_in_target 'create zram state directories' __INSTALLER_PATH_DIR_USR_BIN__/systemd-tmpfiles --create "$FILE_ZRAM_TMPFILES"

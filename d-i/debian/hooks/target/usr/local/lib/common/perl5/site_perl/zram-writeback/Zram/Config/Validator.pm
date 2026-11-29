@@ -6,6 +6,7 @@ use warnings;
 use Exporter qw(import);
 use Zram::Config::Schema qw(default_config merge_defaults);
 use Zram::Error qw(fatal);
+use Zram::Path qw(same_path);
 use Zram::Sizing qw(bytes_to_writeback_pages size_to_bytes);
 use Zram::Types qw(
   ensure_bool ensure_percent ensure_positive_uint ensure_psi_millionths
@@ -279,6 +280,16 @@ sub normalize_config {
         ZRAM_COMPACT_COOLDOWN_SECONDS => ensure_uint('recompression.compact_cooldown_seconds', _get($config, 'recompression', 'compact_cooldown_seconds')),
     );
     validate_device_path('backing_crypto.random_key_file', $normalized{DMCRYPT_RANDOM_KEY_FILE});
+    if ($normalized{ZRAM_WRITEBACK_ENABLED}) {
+        $normalized{ZRAM_BACKING_RAW_DEVICE} ne ''
+            or fatal('writeback.raw_backing_dev is required when writeback is enabled');
+        same_path($normalized{ZRAM_BACKING_DEVICE}, $normalized{ZRAM_SWAP_DEVICE})
+            and fatal('writeback.backing_dev must differ from zram.device');
+        same_path($normalized{ZRAM_BACKING_RAW_DEVICE}, $normalized{ZRAM_SWAP_DEVICE})
+            and fatal('writeback.raw_backing_dev must differ from zram.device');
+        same_path($normalized{ZRAM_BACKING_RAW_DEVICE}, $normalized{ZRAM_BACKING_DEVICE})
+            and fatal('writeback.raw_backing_dev must differ from writeback.backing_dev');
+    }
     $normalized{ZRAM_ROLLING_WRITEBACK_LIMIT_BYTES} >= 0 or fatal('rolling writeback limit must not be negative');
     $normalized{ZRAM_LIFETIME_WRITEBACK_LIMIT_BYTES} >= 0 or fatal('lifetime writeback limit must not be negative');
     $normalized{ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC} <= $normalized{ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC}

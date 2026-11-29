@@ -192,6 +192,10 @@ sub _validate_common {
     $require_mapper = 0 if !defined $require_mapper;
     my $device = cfg('ZRAM_BACKING_DEVICE');
     my $raw = cfg('ZRAM_BACKING_RAW_DEVICE');
+    !same_path($raw, cfg('ZRAM_SWAP_DEVICE'))
+        or fatal('zram raw backing device must differ from the zram swap device');
+    !same_path($raw, $device)
+        or fatal('zram raw backing device must differ from the mapper device');
     -b $raw or fatal("missing zram raw backing device $raw");
     my $raw_read_only = $self->_block_read_only($raw);
     defined($raw_read_only) && !$raw_read_only or fatal("zram raw backing device is read-only or unverifiable: $raw");

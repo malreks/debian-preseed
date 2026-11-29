@@ -80,6 +80,9 @@ sub run {
     my $action = $self->action();
     if ($action =~ /\A(?:run|idle|idle-writeback|cold-tier|writeback|writeback-spec|apply)\z/) {
         my $request = $action;
+        $request = 'maintenance'
+            if $action =~ /\A(?:run|idle|idle-writeback|cold-tier)\z/;
+        $request = 'writeback-spec' if $action eq 'writeback';
         my @args = $self->command_arguments();
         $request .= ' ' . join(' ', @args) if @args;
         request_control($request);

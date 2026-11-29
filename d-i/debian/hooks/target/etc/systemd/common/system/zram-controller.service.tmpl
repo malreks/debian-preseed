@@ -1,6 +1,7 @@
 [Unit]
 Description=Persistent single-writer zram controller
 After=__INSTALLER_ZRAM_SETUP_UNIT__
+Requires=__INSTALLER_ZRAM_SETUP_UNIT__
 BindsTo=__INSTALLER_ZRAM_SETUP_UNIT__
 PartOf=__INSTALLER_ZRAM_SETUP_UNIT__
 Before=swap.target

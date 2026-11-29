@@ -48,6 +48,8 @@ sub _read_defaults {
         next if $line =~ /\A\s*(?:#|\z)/;
         my ($key, $value) = $line =~ /\A([A-Z][A-Z0-9_]*)=(.*)\z/
             or fatal("invalid zram defaults line $line_no in $path");
+        exists $values{$key}
+            and fatal("duplicate zram defaults key $key in $path");
         $value =~ /\A"(.*)"\z/ and $value = $1;
         $value !~ /["'\x00-\x1f\x7f]/
             or fatal("unsupported quoting or control character in zram defaults $key");

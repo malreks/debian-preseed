@@ -45,6 +45,11 @@ sub _identity_key {
 sub _read_state {
     my $path = budget_state_file();
     my %state;
+    if (-e $path || -l $path) {
+        my @st = lstat($path);
+        return undef if !@st || ($st[2] & 0170000) != 0100000 || ($st[2] & 0777) != 0600;
+        return undef if $st[4] != 0 && !(cfg_default('ZRAM_DRY_RUN', 0) && $st[4] == $>);
+    }
     if (open my $fh, '<', $path) {
         my $bytes = 0;
         while (my $line = <$fh>) {
@@ -53,8 +58,8 @@ sub _read_state {
             length($line) <= MAX_STATE_LINE_BYTES or fatal("zram wear ledger $path has an oversized line");
             chomp $line;
             my ($key, $value) = $line =~ /\A([A-Za-z0-9_]+)=(.*)\z/;
-            next if !defined($key);
-            $value =~ s/[\r\n]//g;
+            return undef if !defined($key) || exists $state{$key};
+            return undef if $value =~ /[\r\n\x00-\x1f\x7f]/;
             $state{$key} = $value;
         }
         close $fh;
@@ -167,6 +172,10 @@ sub refresh_daily_writeback_budget {
         return 0;
     }
     my $state = _read_state();
+    if (!defined($state)) {
+        log_msg('warning', 'zram wear ledger is malformed or has unsafe ownership; writeback is fail-closed');
+        return 0;
+    }
     if (defined($state->{identity_key}) && $state->{identity_key} ne $identity) {
         # A single ledger file must never carry wear from one backing device
         # into another. Keep the identity marker and start a new accounting
@@ -230,6 +239,7 @@ sub writeback_budget_pages_available {
     return 0 if !cfg('ZRAM_WRITEBACK_ENABLED');
     return 0 if !_health_available();
     my $state = _read_state();
+    return 0 if !defined($state);
     return 0 if !defined(_identity_key()) || (($state->{identity_key} // '') ne _identity_key());
     my @limits;
     my $kernel = writeback_budget_remaining();

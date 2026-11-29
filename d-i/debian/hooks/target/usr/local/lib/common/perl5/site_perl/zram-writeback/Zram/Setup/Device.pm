@@ -15,7 +15,7 @@ use Zram::Setup::Sysfs;
 use Zram::Procfs qw(mem_total_bytes);
 use Zram::Sizing qw(bytes_to_writeback_pages);
 use Zram::Swap qw(swap_active);
-use Zram::Sysfs qw(normalize_attr read_uint_attr);
+use Zram::Sysfs qw(normalize_attr read_uint_attr write_attr_optional);
 use Zram::Tuning qw(writeback_batch_size_for_state);
 use lib '__INSTALLER_PATH_DIR_PERL5_SITE_PERL__/runtime';
 use Managed::Process qw(capture_command status_from_wait);
@@ -154,7 +154,7 @@ sub _backing_mib {
     $status == 0 or fatal("unable to determine block device size for $device");
     my ($bytes) = ($result->{stdout} // '') =~ /\A([0-9]+)\s*\z/;
     defined($bytes) && $bytes > 0 or fatal("unable to determine block device size for $device");
-    return int(($bytes + 1_048_575) / 1_048_576);
+    return int($bytes / 1_048_576);
 }
 
 sub _dynamic_sizes {
@@ -168,15 +168,16 @@ sub _dynamic_sizes {
     $mem_limit = $size if $mem_limit > $size;
     my $writeback_pages = 0;
     if (cfg('ZRAM_WRITEBACK_ENABLED') && cfg('ZRAM_WRITEBACK_LIMIT_ENABLE')) {
-        my $backing = $self->_backing_mib();
-        my $reserve = cfg_default('ZRAM_BACKING_RESERVE_MIB', 128);
-        $backing > $reserve or fatal("zram backing device is too small after reserve: ${backing} MiB");
-        my $usable = $backing - $reserve;
-        my $limit = int(($size * cfg('ZRAM_WRITEBACK_LIMIT_PCT') + 99) / 100);
-        my $cap = int($usable / 2);
-        $cap = $usable if $cap < 1024;
-        $limit = $cap if $limit > $cap;
-        $writeback_pages = bytes_to_writeback_pages('zram writeback limit', $limit * 1_048_576);
+        my $backing_mib = $self->_backing_mib();
+        my $reserve_mib = cfg_default('ZRAM_BACKING_RESERVE_MIB', 128);
+        $backing_mib > $reserve_mib
+            or fatal('zram backing device is too small after reserve');
+        my $usable_mib = $backing_mib - $reserve_mib;
+        my $limit_mib = int(($size * cfg('ZRAM_WRITEBACK_LIMIT_PCT') + 99) / 100);
+        my $cap_mib = int($usable_mib / 2);
+        $cap_mib = $usable_mib if $cap_mib < 1024;
+        $limit_mib = $cap_mib if $limit_mib > $cap_mib;
+        $writeback_pages = bytes_to_writeback_pages('zram writeback limit', $limit_mib * 1_048_576);
     }
     return ($size, $mem_limit, $writeback_pages);
 }
@@ -262,6 +263,9 @@ sub _reconcile_active {
         my $backing = normalize_attr($self->sysfs()->path('backing_dev')) // '';
         my $configured = cfg('ZRAM_BACKING_DEVICE');
         $backing eq $configured or fatal('active zram backing device differs from policy; remediation requires explicit reset');
+    } else {
+        my $backing = normalize_attr($self->sysfs()->path('backing_dev')) // '';
+        $backing eq '' or fatal('active zram writeback backing differs from disabled policy; remediation requires explicit reset');
     }
     $self->sysfs()->optional('writeback_batch_size', writeback_batch_size_for_state('normal'), 'zram reconcile writeback_batch_size');
     log_msg('info', "event=setup-reconciled device=$device logical_mib=$size_mib mem_limit_mib=$mem_mib reset=0 swapoff=0 mkswap=0");
@@ -281,25 +285,54 @@ sub start {
     $self->_validate_active_compressor() if !$uninitialized;
     my ($size_mib, $mem_mib, $writeback_pages) = $self->_dynamic_sizes();
     if (!$uninitialized) {
-        $self->backing()->prepare() if cfg('ZRAM_WRITEBACK_ENABLED');
         $self->_reconcile_active($size_mib, $mem_mib, compressor_validated => 1);
+        $self->backing()->prepare() if cfg('ZRAM_WRITEBACK_ENABLED');
         if (!swap_active($device)) {
             $self->_run('__INSTALLER_PATH_DIR_USR__/sbin/swapon', '-p', cfg('ZRAM_SWAP_PRIORITY'), $device)
                 or fatal("failed to activate matching zram swap $device");
         }
         return 0;
     }
-    $self->backing()->prepare() if cfg('ZRAM_WRITEBACK_ENABLED');
     my $streams = cfg('ZRAM_MAX_COMP_STREAMS');
     $self->sysfs()->optional('max_comp_streams', $streams, 'zram max_comp_streams') if $streams > 0;
     $self->_configure_algorithms();
-    $self->_configure_writeback($writeback_pages);
-    $self->sysfs()->required('mem_limit', $mem_mib * 1_048_576, 'zram mem_limit');
-    $self->sysfs()->required('disksize', $size_mib * 1_048_576, 'zram disksize');
-    $self->_run('__INSTALLER_PATH_DIR_USR__/sbin/mkswap', '-L', 'zram0', $device)
-        or fatal("failed to format zram swap $device");
-    $self->_run('__INSTALLER_PATH_DIR_USR__/sbin/swapon', '-p', cfg('ZRAM_SWAP_PRIORITY'), $device)
-        or fatal("failed to activate zram swap $device");
+    for my $attribute (qw(mem_limit disksize)) {
+        my $path = $self->sysfs()->path($attribute);
+        -e $path && -w $path or fatal("zram $attribute is unavailable at $path");
+    }
+    my $backing_prepared = 0;
+    if (cfg('ZRAM_WRITEBACK_ENABLED')) {
+        my $backing_path = $self->sysfs()->path('backing_dev');
+        if (-e $backing_path && -w $backing_path) {
+            $self->backing()->prepare();
+            $backing_prepared = 1;
+        } else {
+            log_msg('warning', 'zram backing_dev is unavailable; continuing in zram-only mode');
+        }
+    }
+    my $writeback_configured = $self->_configure_writeback($writeback_pages);
+    if (!$writeback_configured && $backing_prepared) {
+        $self->backing()->close();
+        $backing_prepared = 0;
+    }
+    if (!write_attr_optional($self->sysfs()->path('mem_limit'), $mem_mib * 1_048_576, 'zram mem_limit')) {
+        $self->backing()->close() if $backing_prepared;
+        fatal('failed to set zram mem_limit');
+    }
+    if (!write_attr_optional($self->sysfs()->path('disksize'), $size_mib * 1_048_576, 'zram disksize')) {
+        $self->backing()->close() if $backing_prepared;
+        fatal('failed to set zram disksize');
+    }
+    if (!$self->_run('__INSTALLER_PATH_DIR_USR__/sbin/mkswap', '-L', 'zram0', $device)) {
+        $self->reset() if !$self->_is_uninitialized();
+        $self->backing()->close() if $backing_prepared;
+        fatal("failed to format zram swap $device");
+    }
+    if (!$self->_run('__INSTALLER_PATH_DIR_USR__/sbin/swapon', '-p', cfg('ZRAM_SWAP_PRIORITY'), $device)) {
+        $self->reset() if !$self->_is_uninitialized();
+        $self->backing()->close() if $backing_prepared;
+        fatal("failed to activate zram swap $device");
+    }
     log_msg('info', "event=setup-active device=$device logical_mib=$size_mib mem_limit_mib=$mem_mib writeback_limit_4k=$writeback_pages reset=0");
     return 0;
 }

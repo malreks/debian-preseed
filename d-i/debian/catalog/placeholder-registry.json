@@ -32094,8 +32094,9 @@
     },
     {
       "consumer": {
-        "module": "scripts/common/filen-install.py",
+        "module": "hooks/target/usr/local/lib/desktop/perl5/site_perl/labwc-adb/AndroidADB/Config.pm",
         "source_members": [
+          "hooks/target/usr/local/lib/desktop/perl5/site_perl/labwc-adb/AndroidADB/Config.pm",
           "scripts/common/filen-install.py",
           "scripts/desktop/calendar-install.py",
           "scripts/desktop/resctl-bench-install.py",
@@ -32121,7 +32122,8 @@
       "source_family": [
         "desktop-late",
         "firstboot",
-        "shared-bootstrap"
+        "shared-bootstrap",
+        "target-asset"
       ],
       "syntax": "absolute-normalized-target-path",
       "token": "__INSTALLER_PATH_DIR_USR_LOCAL_SHARE_DOC__"
@@ -109926,7 +109928,7 @@
     }
   ],
   "format": 2,
-  "source_fingerprint": "11bcf17e235c628c1679158c430c3aca1a8d139e080763c6f1ad2403b90dffd6",
+  "source_fingerprint": "76c7e08d2b935a46e0fc1d367a3fb528b74374cf969e1a29eea85894199bd584",
   "source_root": "d-i/debian",
   "token_grammar": "__[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*__ with exact closing delimiters",
   "version": "2026-11-17"

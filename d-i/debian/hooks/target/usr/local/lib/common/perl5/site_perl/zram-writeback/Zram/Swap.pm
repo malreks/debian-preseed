@@ -5,6 +5,7 @@ use warnings;
 
 use Exporter qw(import);
 use Zram::Config qw(cfg);
+use Zram::Error qw(fatal);
 use Zram::Path qw(canonical_path);
 
 our @EXPORT_OK = qw(swap_active swap_status);
@@ -26,7 +27,8 @@ sub swap_status {
     $device ||= cfg('ZRAM_SWAP_DEVICE');
     my $target = canonical_path($device);
     my %status = (active => 0);
-    open my $fh, '<', cfg('ZRAM_PROCFS_ROOT') . '/swaps' or return \%status;
+    my $path = cfg('ZRAM_PROCFS_ROOT') . '/swaps';
+    open my $fh, '<', $path or fatal("failed to read swap state $path: $!");
     <$fh>;
     while (my $line = <$fh>) {
         my ($path, $type, $size_kib, $used_kib, $priority) = split /\s+/, $line;
