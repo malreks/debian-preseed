@@ -10,6 +10,7 @@ use MooX::StrictConstructor;
 use MooX::TypeTiny;
 use Types::Standard qw(Object);
 
+use AndroidADB::ADB::Backup ();
 use AndroidADB::Validation qw(
   fail
   require_value
@@ -186,6 +187,14 @@ sub bugreport {
         'Android bugreport did not produce an output file',
     );
     $self->_require_size($path, $self->config->adb_bugreport_max_bytes, 'Android bugreport exceeds the managed byte ceiling');
+    require_value(
+        AndroidADB::ADB::Backup::_zip_is_bounded(
+            $path,
+            $self->config->adb_bugreport_max_bytes,
+            $self->config->adb_transfer_max_files,
+        ),
+        'Android bugreport ZIP structure is invalid or exceeds its bounded limits',
+    );
     chmod 0600, $path
         or fail("unable to protect Android bugreport: $!");
     print "Saved bugreport: $path\n";

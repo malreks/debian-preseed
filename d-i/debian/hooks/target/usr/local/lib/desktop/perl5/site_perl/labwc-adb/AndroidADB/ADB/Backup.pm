@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use File::Spec;
+use IO::Uncompress::Unzip qw($UnzipError);
 use Moo;
 use MooX::StrictConstructor;
 use MooX::TypeTiny;
@@ -330,19 +331,43 @@ sub _backup_bugreport {
     return 'created'
         if $status == 0 && -f $path && !-l $path && -s $path
             && -s $path <= $self->config->adb_bugreport_max_bytes
-            && _zip_signature_is_valid($path);
+            && _zip_is_bounded($path, $self->config->adb_bugreport_max_bytes, $self->config->adb_transfer_max_files);
     unlink $path if -e $path || -l $path;
     return $status == 0 ? 'empty' : 'failed';
 }
 
-sub _zip_signature_is_valid {
-    my ($path) = @_;
-    open my $fh, '<', $path or return 0;
-    binmode $fh;
-    my $header;
-    my $read = read($fh, $header, 4);
-    close $fh or return 0;
-    return defined($read) && $read >= 4 && substr($header, 0, 2) eq 'PK';
+sub _zip_is_bounded {
+    my ($path, $maximum_bytes, $maximum_files) = @_;
+    my $zip = IO::Uncompress::Unzip->new($path) or return 0;
+    my ($files, $bytes) = (0, 0);
+    while (1) {
+        my $header = $zip->getHeaderInfo();
+        return 0 if !defined($header);
+        my $name = $header->{Name} // q{};
+        return 0 if !$name || length($name) > 4096 || $name =~ m{\A/}
+            || $name =~ m{(?:\A|/)\.\.?(?:/|\z)} || $name =~ /[\x00\r\n]/;
+        ++$files;
+        return 0 if $files > $maximum_files;
+        my $declared_value = $header->{UncompressedLength};
+        return 0 if !defined($declared_value);
+        my $declared = ref($declared_value) eq 'U64'
+            ? $declared_value->get64bit
+            : 0 + $declared_value;
+        return 0 if $declared < 0 || $declared !~ /\A[0-9]+\z/;
+        $bytes += $declared;
+        return 0 if $bytes > $maximum_bytes;
+        my $actual = 0;
+        while (1) {
+            my $read = $zip->read(my $chunk, 1_048_576);
+            return 0 if !defined($read) || $read < 0;
+            last if $read == 0;
+            $actual += $read;
+            return 0 if $actual > $declared || $actual > $maximum_bytes;
+        }
+        return 0 if $actual != $declared;
+        last if !$zip->nextStream();
+    }
+    return $files > 0;
 }
 
 sub _write_checksums {
