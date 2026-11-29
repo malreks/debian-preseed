@@ -1,13 +1,6 @@
-# Pika Nest is enabled for the shared build/runtime dependency contract.
-# Other Pika components remain disabled to avoid cross-role candidate drift.
-
-Types: deb
-URIs: https://ppa.pika-os.com/
-Suites: pika
-Components: nest
-Architectures: amd64
-Signed-By: /etc/apt/keyrings/pikaos.asc
-Enabled: yes
+# Pika Nest is published by installer apt-setup/local29 with its stable
+# installer-derived keyring. This file contains only post-install optional components,
+# which remain disabled to avoid duplicate source records or candidate drift.
 
 Types: deb
 URIs: https://ppa.pika-os.com/
