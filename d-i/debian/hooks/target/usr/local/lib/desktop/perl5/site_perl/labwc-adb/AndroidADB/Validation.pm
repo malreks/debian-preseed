@@ -4,12 +4,16 @@ use strict;
 use warnings;
 
 use Cwd qw(abs_path);
+use Encode qw(decode FB_DEFAULT);
 use Exporter qw(import);
 use File::Basename qw(basename);
+use File::Spec;
+use Socket qw(AF_INET AF_INET6 inet_pton);
 
 our @EXPORT_OK = qw(
   fail
   require_value
+  sanitize_display
   validate_action
   validate_endpoint
   validate_firmware_version
@@ -119,20 +123,34 @@ sub validate_serial {
 sub validate_endpoint {
     my ($endpoint) = @_;
     _require_scalar($endpoint, 'invalid Android wireless endpoint: unset');
-    require_value(
-        ($endpoint ne q{} && !!($endpoint =~ /\A[A-Za-z0-9._:\[\]-]+\z/)),
-        'invalid Android wireless endpoint: '
-            . ($endpoint eq q{} ? 'unset' : $endpoint),
-    );
     _require_length_at_most(
         $endpoint,
         $MAX_ENDPOINT_LENGTH,
         'Android wireless endpoint is too long',
     );
-    require_value(
-        index($endpoint, q{:}) >= 0,
-        'Android wireless endpoint must include a port',
-    );
+    my ($host, $port);
+    if ($endpoint =~ /\A\[([^\]]+)\]:([0-9]+)\z/) {
+        ($host, $port) = ($1, $2);
+        require_value(defined(inet_pton(AF_INET6, $host)), 'Android wireless endpoint has an invalid IPv6 host');
+    }
+    elsif ($endpoint =~ /\A([^:]+):([0-9]+)\z/) {
+        ($host, $port) = ($1, $2);
+        if ($host =~ /\A[0-9.]+\z/) {
+            my $packed = inet_pton(AF_INET, $host);
+            require_value(defined($packed), 'Android wireless endpoint has an invalid IPv4 host');
+        }
+        else {
+            require_value(
+                $host =~ /\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*\z/,
+                'Android wireless endpoint has an invalid hostname',
+            );
+        }
+    }
+    else {
+        fail('Android wireless endpoint must be hostname:port, IPv4:port, or [IPv6]:port');
+    }
+    require_value(defined($host) && $host ne q{}, 'Android wireless endpoint host is empty');
+    validate_port('Android wireless endpoint port', $port);
     return $endpoint;
 }
 
@@ -214,7 +232,7 @@ sub validate_remote_path {
 }
 
 sub validate_local_file {
-    my ($requested_path) = @_;
+    my ($requested_path, $home) = @_;
     _require_scalar($requested_path, 'local file path must be absolute');
     require_value(!!($requested_path =~ m{\A/}), 'local file path must be absolute');
     _require_no_newline($requested_path, 'local file path cannot contain newlines');
@@ -226,6 +244,22 @@ sub validate_local_file {
         "unable to resolve local file: $requested_path",
     );
     require_value(-f $resolved_path, "local file does not exist: $resolved_path");
+    $home //= $ENV{HOME};
+    require_value(defined($home) && $home =~ m{\A/}, 'desktop HOME is unavailable for local file validation');
+    my @roots = (
+        File::Spec->catdir($home, 'Downloads'),
+        File::Spec->catdir($home, 'Android', 'adb'),
+    );
+    my $approved = 0;
+    for my $root (@roots) {
+        my $resolved_root = abs_path($root);
+        next if !defined($resolved_root) || !-d $resolved_root || -l $root;
+        if ($resolved_path eq $resolved_root || index($resolved_path, "$resolved_root/") == 0) {
+            $approved = 1;
+            last;
+        }
+    }
+    require_value($approved, 'local file must be below Downloads or Android/adb');
     my @metadata = lstat($resolved_path);
     require_value(
         @metadata
@@ -245,6 +279,35 @@ sub validate_local_file {
         'local file exceeds the managed 8 GiB transfer ceiling',
     );
     return $resolved_path;
+}
+
+sub sanitize_display {
+    my ($value, $max_bytes, $max_lines, $max_line_bytes) = @_;
+    $max_bytes //= 1_048_576;
+    $max_lines //= 2_000;
+    $max_line_bytes //= 4_096;
+    $value = q{} if !defined($value);
+    $value = decode('UTF-8', $value, FB_DEFAULT);
+    my @lines = split /\n/, $value, -1;
+    splice @lines, $max_lines if @lines > $max_lines;
+    my @safe;
+    my $total = 0;
+    for my $line (@lines) {
+        $line =~ s/([\x00-\x08\x0b-\x1f\x7f\x{0080}-\x{009f}])/sprintf('\\x%02X', ord($1))/ge;
+        $line =~ s/\e/\\x1B/g;
+        my $encoded = Encode::encode('UTF-8', $line);
+        if (length($encoded) > $max_line_bytes) {
+            $line = substr($line, 0, $max_line_bytes);
+            $line .= '...[line truncated]';
+        }
+        my $line_bytes = length(Encode::encode('UTF-8', $line));
+        last if $total + $line_bytes + (@safe ? 1 : 0) > $max_bytes;
+        push @safe, $line;
+        $total += $line_bytes + (@safe > 1 ? 1 : 0);
+    }
+    my $result = join("\n", @safe);
+    $result .= "\n...[output truncated]\n" if @lines > @safe;
+    return $result;
 }
 
 sub validate_samsung_model {
@@ -432,10 +495,10 @@ sub validate_action {
             "$action requires serial and confirmation",
         );
         validate_serial($arguments[0]);
-        require_value(
-            $arguments[1] eq 'confirmed-adb-action',
-            "$action requires the managed confirmation",
-        );
+        my $expected = $action eq 'enable-tcpip-5555'
+            ? 'confirmed-unencrypted-tcpip-5555'
+            : 'confirmed-adb-action';
+        require_value($arguments[1] eq $expected, "$action requires the managed confirmation");
         return 1;
     }
 

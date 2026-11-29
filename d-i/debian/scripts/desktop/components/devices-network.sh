@@ -49,6 +49,22 @@ esac
     hooks/target/etc/udev/rules.d/52-samsung-download-mode.rules \
     __INSTALLER_PATH_DIR_ETC__/udev/rules.d/52-samsung-download-mode.rules \
     0644
+  # Reload only the staged rules and re-evaluate known Android OEM USB
+  # devices. This avoids a system-wide trigger while fixing a phone that was
+  # already connected during installation.
+  run_in_target "apply managed Android USB rules to existing phones" __INSTALLER_PATH_DIR_USR_BIN__/sh -eu -c '
+for command_name in udevadm; do
+  command -v "$command_name" >__INSTALLER_PATH_DIR_DEV__/null 2>&1 || {
+    printf "fatal: required Android udev command is missing: %s\\n" "$command_name" >&2
+    exit 1
+  }
+done
+udevadm control --reload-rules
+for vendor_id in 18d1 04e8 22b8 17ef 0fce 1004 0bb4 12d1 2717 22d9 2a70 2e04 19d2 0b05 0502 1949 2ae5 2e17 2d95 05c6 0e8d; do
+  udevadm trigger --subsystem-match=usb --attr-match=idVendor="$vendor_id" --action=change || exit 1
+done
+udevadm settle --timeout=10
+'
   desktop_log "configured Android Debug Bridge and Samsung Download Mode USB access user=${ACCOUNT_USERNAME} group=plugdev"
 }
 

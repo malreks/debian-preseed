@@ -56,11 +56,16 @@ sub run_unbounded {
 sub _client_argv {
     my ($self, @argv) = @_;
     my $adb = $self->config->tool('adb');
-    if (defined($adb) && $argv[0] eq $adb && ($argv[1] // q{}) ne '-H') {
-        # All managed client commands use the explicit remote-client path.
-        # A server crash between a health check and the actual operation must
-        # not implicitly spawn a replacement daemon outside the owning unit.
-        splice @argv, 1, 0, '-H', '127.0.0.1', '-P', $self->config->adb_server_port;
+    if (defined($adb) && $argv[0] eq $adb) {
+        # The client endpoint is selected in the child environment.  A Unix
+        # socket under the UID-owned runtime directory is the ownership
+        # boundary, so no ambient host/port selection is accepted.
+        return @argv;
+    }
+    if (defined($adb) && grep { $_ eq $adb } @argv) {
+        # Bounded commands place GNU timeout before adb.  Keep the argv
+        # unchanged and apply the endpoint in _fork_exec below.
+        return @argv;
     }
     return @argv;
 }
@@ -210,7 +215,16 @@ sub _capture {
     my ($seconds) = $argv[3] =~ /\A([1-9][0-9]*)s\z/;
     my ($grace) = $argv[2] =~ /\A--kill-after=([1-9][0-9]*)s\z/;
     defined($seconds) && defined($grace) or fail('invalid bounded capture invocation');
-    my $result = run_command($seconds + $grace + 2, $self->capture_limit_bytes, @argv);
+    my $is_adb = grep { $_ eq $self->config->tool('adb') } @argv;
+    my $result;
+    if ($is_adb) {
+        local $ENV{ADB_SERVER_SOCKET} = $self->config->adb_server_endpoint;
+        delete @ENV{qw(ANDROID_ADB_SERVER_PORT ADB_SERVER_PORT ANDROID_SERIAL ADB_TRACE ADB_VENDOR_KEYS ANDROID_HOME ANDROID_SDK_ROOT ADB_MDNS_AUTO_CONNECT)};
+        $result = run_command($seconds + $grace + 2, $self->capture_limit_bytes, @argv);
+    }
+    else {
+        $result = run_command($seconds + $grace + 2, $self->capture_limit_bytes, @argv);
+    }
     $result->{status} = status_from_wait($result->{status});
     return $result;
 }
@@ -243,6 +257,10 @@ sub _fork_exec {
     if (!$pid) {
         $SIG{$_} = 'DEFAULT' for qw(HUP INT TERM PIPE);
         setpgrp(0, 0) or POSIX::_exit(126) if $group;
+        if (grep { $_ eq $self->config->tool('adb') } @{$argv}) {
+            $ENV{ADB_SERVER_SOCKET} = $self->config->adb_server_endpoint;
+            delete @ENV{qw(ANDROID_ADB_SERVER_PORT ADB_SERVER_PORT ANDROID_SERIAL ADB_TRACE ADB_VENDOR_KEYS ANDROID_HOME ANDROID_SDK_ROOT ADB_MDNS_AUTO_CONNECT)};
+        }
         _redirect_handle('STDOUT', $options{stdout_path}, $options{exclusive} // 0);
         _redirect_handle('STDERR', $options{stderr_path}, $options{exclusive} // 0);
         exec { $argv->[0] } @{$argv} or POSIX::_exit(127);

@@ -42,12 +42,14 @@ def policy(args: argparse.Namespace) -> None:
         raise Error('the pinned Linux x86-64 release requires an amd64 target')
     if not re.fullmatch(r'[0-9a-f]{64}', args.sha256):
         raise Error('invalid scrcpy archive SHA-256')
-    parsed = urllib.parse.urlsplit(args.url)
-    archive_name = Path(parsed.path).name
-    if (parsed.scheme != 'https' or not parsed.netloc or parsed.query or parsed.fragment or
-            not re.fullmatch(r'[A-Za-z0-9._-]+\.tar\.gz', archive_name)):
-        raise Error('invalid scrcpy release URL or archive filename')
-    if not (args.max_extracted > 0 and args.max_members >= 1):
+    expected_url = (
+        'https://github.com/Genymobile/scrcpy/releases/download/'
+        f'v{args.version}/scrcpy-linux-x86_64-v{args.version}.tar.gz'
+    )
+    if args.url != expected_url:
+        raise Error('scrcpy URL must be the pinned official Genymobile release path')
+    if not (0 < args.max_archive <= 2 * 1024 * 1024 * 1024
+            and args.max_extracted > 0 and args.max_members >= 1):
         raise Error('release extraction/member bounds are invalid')
 
 
@@ -57,12 +59,15 @@ def download(args: argparse.Namespace, destination: Path) -> None:
         '--location', '--proto', '=https', '--proto-redir', '=https',
         '--connect-timeout', '15', '--max-time', '300', '--max-redirs', '4',
         '--retry', '2', '--retry-max-time', '300',
+        '--max-filesize', str(args.max_archive),
         '--output', str(destination),
         '--url', args.url,
     ], env=ENV, stdin=subprocess.DEVNULL, check=True, timeout=340)
     info = destination.lstat()
     if not stat.S_ISREG(info.st_mode):
         raise Error('download is not a regular archive')
+    if info.st_size > args.max_archive:
+        raise Error('compressed scrcpy archive exceeds the configured ceiling')
     actual = digest(destination)
     if actual != args.sha256:
         raise Error(f'archive SHA-256 mismatch; expected {args.sha256}, got {actual}')
@@ -163,6 +168,47 @@ def trusted_directory(path: Path) -> None:
             raise Error(f'unsafe installation directory: {parent}')
 
 
+def _previous_metadata() -> dict:
+    path = DOC_DIR / 'INSTALLATION.json'
+    if not path.exists() and not path.is_symlink():
+        return {}
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o644 or info.st_size > 64 * 1024):
+        raise Error('existing scrcpy installation metadata is unmanaged')
+    try:
+        value = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        raise Error(f'existing scrcpy installation metadata is invalid: {exc}') from exc
+    if not isinstance(value, dict) or value.get('format') != 1:
+        raise Error('existing scrcpy installation metadata has an unsupported format')
+    return value
+
+
+def _validate_managed_destination(destination: Path, mode: int,
+                                  metadata: dict) -> None:
+    if not destination.exists() and not destination.is_symlink():
+        return
+    info = destination.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != mode):
+        raise Error(f'refusing to overwrite an unmanaged scrcpy destination: {destination}')
+    record = metadata.get('files', {}).get(str(destination))
+    if not isinstance(record, dict):
+        raise Error(f'refusing to overwrite a foreign scrcpy destination: {destination}')
+    expected_hash = record.get('sha256')
+    if isinstance(expected_hash, str) and re.fullmatch(r'[0-9a-f]{64}', expected_hash):
+        if digest(destination) != expected_hash:
+            raise Error(f'installed scrcpy content was mutated: {destination}')
+        return
+    # Metadata emitted by the previous installer did not contain content
+    # digests.  Accept that legacy managed state once when its structural
+    # record still matches, then write the stronger receipt below.
+    if (record.get('bytes') != info.st_size
+            or record.get('mode') != format(mode, '04o')):
+        raise Error(f'installed scrcpy destination is not demonstrably managed: {destination}')
+
+
 def publish(args: argparse.Namespace, root: Path, files: dict[str, Path]) -> None:
     trusted_directory(BIN_DIR)
     trusted_directory(DOC_DIR)
@@ -175,8 +221,16 @@ def publish(args: argparse.Namespace, root: Path, files: dict[str, Path]) -> Non
         'architecture': args.architecture,
         'archive_root': root.name,
         'files': {
-            str(BIN_DIR / CLIENT): {'bytes': files[CLIENT].stat().st_size, 'mode': '0755'},
-            str(BIN_DIR / SERVER): {'bytes': files[SERVER].stat().st_size, 'mode': '0644'},
+            str(BIN_DIR / CLIENT): {
+                'bytes': files[CLIENT].stat().st_size,
+                'mode': '0755',
+                'sha256': digest(files[CLIENT]),
+            },
+            str(BIN_DIR / SERVER): {
+                'bytes': files[SERVER].stat().st_size,
+                'mode': '0644',
+                'sha256': digest(files[SERVER]),
+            },
         },
     }
     metadata_source = root.parent / 'INSTALLATION.json'
@@ -186,30 +240,45 @@ def publish(args: argparse.Namespace, root: Path, files: dict[str, Path]) -> Non
         (BIN_DIR / SERVER, files[SERVER], 0o644),
         (DOC_DIR / 'INSTALLATION.json', metadata_source, 0o644),
     ]
+    previous = _previous_metadata()
     pending = []
     for destination, source, mode in plan:
         trusted_directory(destination.parent)
-        if destination.exists() or destination.is_symlink():
-            info = destination.lstat()
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
-                    or stat.S_IMODE(info.st_mode) != mode or info.st_size != source.stat().st_size):
-                raise Error(f'refusing to overwrite an unmanaged or changed file: {destination}')
-        else:
+        if destination == DOC_DIR / 'INSTALLATION.json':
+            if destination.exists() or destination.is_symlink():
+                info = destination.lstat()
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+                        or stat.S_IMODE(info.st_mode) != mode):
+                    raise Error(f'refusing to overwrite unmanaged scrcpy metadata: {destination}')
             pending.append((destination, source, mode))
+            continue
+        _validate_managed_destination(destination, mode, previous)
+        pending.append((destination, source, mode))
     created: list[Path] = []
+    backups: list[tuple[Path, Path]] = []
+    temporary_paths: list[Path] = []
     try:
         for destination, source, mode in pending:
             fd, temporary = tempfile.mkstemp(prefix='.scrcpy-', dir=destination.parent)
+            temporary_path = Path(temporary)
+            temporary_paths.append(temporary_path)
             try:
                 with os.fdopen(fd, 'wb') as output, source.open('rb') as input_file:
                     shutil.copyfileobj(input_file, output, length=1024 * 1024)
                     output.flush()
                     os.fchmod(output.fileno(), mode)
                     os.fsync(output.fileno())
-                os.link(temporary, destination, follow_symlinks=False)
+                if destination.exists() or destination.is_symlink():
+                    backup = destination.with_name(f'.scrcpy-backup-{os.getpid()}-{len(backups)}')
+                    os.link(destination, backup, follow_symlinks=False)
+                    backups.append((destination, backup))
+                    os.replace(temporary_path, destination)
+                else:
+                    os.link(temporary_path, destination, follow_symlinks=False)
+                    temporary_path.unlink(missing_ok=True)
                 created.append(destination)
             finally:
-                Path(temporary).unlink(missing_ok=True)
+                temporary_path.unlink(missing_ok=True)
         for parent in {path.parent for path in created}:
             fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
@@ -219,14 +288,21 @@ def publish(args: argparse.Namespace, root: Path, files: dict[str, Path]) -> Non
     except BaseException:
         for destination in reversed(created):
             destination.unlink(missing_ok=True)
+        for destination, backup in reversed(backups):
+            os.replace(backup, destination)
+        for temporary_path in temporary_paths:
+            temporary_path.unlink(missing_ok=True)
         raise
+    finally:
+        for _destination, backup in backups:
+            backup.unlink(missing_ok=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('version', 'tag', 'url', 'sha256', 'architecture'):
         parser.add_argument('--' + name, required=True)
-    for name in ('max-extracted', 'max-members'):
+    for name in ('max-archive', 'max-extracted', 'max-members'):
         parser.add_argument('--' + name, type=int, required=True)
     parser.add_argument('--validate-only', action='store_true',
                         help='validate release pins offline without downloading or installing')

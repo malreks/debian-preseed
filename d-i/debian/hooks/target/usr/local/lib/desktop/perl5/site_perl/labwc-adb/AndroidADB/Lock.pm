@@ -5,7 +5,7 @@ use warnings;
 
 use File::Path qw(remove_tree);
 use Cwd qw(abs_path);
-use Fcntl qw(:flock O_CREAT O_RDWR O_NOFOLLOW F_SETFD FD_CLOEXEC);
+use Fcntl qw(:flock O_CREAT O_RDWR O_NOFOLLOW F_SETFD FD_CLOEXEC O_WRONLY O_EXCL);
 use File::Spec;
 use Moo;
 use MooX::StrictConstructor;
@@ -103,8 +103,17 @@ sub cleanup {
             my $identity = $self->partial_identity;
             $identity && $st[0] == $identity->[0] && $st[1] == $identity->[1]
                 or fail('partial Android directory changed identity; refusing cleanup');
-            remove_tree($partial, { safe => 1, error => \my $errors });
-            @{$errors} and fail('could not completely remove the partial Android directory');
+            my $recovery = File::Spec->catfile($partial, '.recovery');
+            if (!-e $recovery && !-l $recovery) {
+                sysopen my $fh, $recovery, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600
+                    or fail("could not record partial Android operation: $!");
+                print {$fh} "status=interrupted-or-failed\n";
+                close $fh or fail("could not close partial Android operation record: $!");
+            }
+            # Preserve the partial tree for recovery and forensics.  The
+            # identity check above prevents a later action from cleaning a
+            # replaced path.  A successful operation clears the registration
+            # through complete_partial_directory instead.
         }
         1;
     };

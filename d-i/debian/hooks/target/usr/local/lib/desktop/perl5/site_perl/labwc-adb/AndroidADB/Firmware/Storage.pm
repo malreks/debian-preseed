@@ -197,6 +197,40 @@ sub available_kib {
     return int($available);
 }
 
+sub enforce_limits {
+    my ($self, $root, $maximum_bytes, $maximum_files, $reserve_kib) = @_;
+    $self->_require_managed_directory($root);
+    my ($bytes, $files) = (0, 0);
+    my $failure;
+    find(
+        {
+            no_chdir => 1,
+            wanted   => sub {
+                return if defined($failure);
+                my @st = lstat($File::Find::name);
+                if (!@st || -l _ || (!-d _ && !-f _)) {
+                    $failure = 'managed Android output contains an unsafe filesystem node';
+                    return;
+                }
+                return if -d _;
+                ++$files;
+                $bytes += $st[7];
+                if ($files > $maximum_files || $bytes > $maximum_bytes) {
+                    $failure = 'managed Android output exceeds its byte or file quota';
+                }
+            },
+        },
+        $root,
+    );
+    fail($failure) if defined($failure);
+    my $available = $self->available_kib($root);
+    require_value(
+        $available >= $reserve_kib,
+        'managed Android output crossed the configured free-space reserve',
+    );
+    return ($bytes, $files);
+}
+
 sub secure_tree {
     my ($self, $root) = @_;
     $self->_require_managed_directory($root);

@@ -4,8 +4,10 @@ use strict;
 use warnings;
 
 use Cwd qw(abs_path);
-use Fcntl qw(S_ISDIR);
+use Fcntl qw(S_ISDIR S_ISREG);
 use File::Spec;
+use Digest::SHA;
+use JSON::PP qw(decode_json);
 use Moo;
 use MooX::StrictConstructor;
 use MooX::TypeTiny;
@@ -90,10 +92,10 @@ has tool_paths => (
     required => 1,
 );
 
-has adb_server_port => (
-    is      => 'ro',
-    isa     => Int,
-    default => sub { 5037 },
+has adb_server_socket => (
+    is      => 'lazy',
+    isa     => Str,
+    builder => '_build_adb_server_socket',
 );
 
 has adb_probe_seconds => (
@@ -138,6 +140,30 @@ has adb_backup_headroom_kib => (
     default => sub { 1_048_576 },
 );
 
+has adb_output_reserve_kib => (
+    is      => 'ro',
+    isa     => Int,
+    default => sub { 1_048_576 },
+);
+
+has adb_transfer_max_bytes => (
+    is      => 'ro',
+    isa     => Int,
+    default => sub { 8 * 1024 * 1024 * 1024 },
+);
+
+has adb_transfer_max_files => (
+    is      => 'ro',
+    isa     => Int,
+    default => sub { 100_000 },
+);
+
+has adb_bugreport_max_bytes => (
+    is      => 'ro',
+    isa     => Int,
+    default => sub { 512 * 1024 * 1024 },
+);
+
 has samsung_download_seconds => (
     is      => 'ro',
     isa     => Int,
@@ -173,7 +199,10 @@ sub from_environment {
 
     require_value($> != 0, 'labwc-adb-action must run as the logged-in desktop user');
 
-    for my $override (qw(ADB_SERVER_SOCKET ANDROID_ADB_SERVER_PORT)) {
+    for my $override (qw(
+        ADB_SERVER_SOCKET ANDROID_ADB_SERVER_PORT ADB_SERVER_PORT ANDROID_SERIAL
+        ADB_TRACE ADB_VENDOR_KEYS ANDROID_HOME ANDROID_SDK_ROOT ADB_MDNS_AUTO_CONNECT
+    )) {
         require_value(
             !defined($ENV{$override}) || $ENV{$override} eq q{},
             "$override overrides are not supported by the managed launcher",
@@ -214,6 +243,81 @@ sub from_environment {
         server_marker => File::Spec->catfile($runtime_dir, 'labwc-adb-server.managed'),
         tool_paths    => \%tool_paths,
     );
+}
+
+sub _build_adb_server_socket {
+    my ($self) = @_;
+    return File::Spec->catfile($self->runtime_dir, 'adb-server.sock');
+}
+
+sub adb_server_endpoint {
+    my ($self) = @_;
+    return 'localfilesystem:' . $self->adb_server_socket;
+}
+
+sub scrcpy_server_path {
+    my ($self) = @_;
+    my $client = $self->tool('scrcpy');
+    return undef if !defined($client);
+    $client =~ s{/[^/]+\z}{};
+    return File::Spec->catfile($client, 'scrcpy-server');
+}
+
+sub validate_scrcpy_installation {
+    my ($self) = @_;
+    my $client = $self->require_tool('scrcpy', 'scrcpy is not installed');
+    my $server = $self->scrcpy_server_path;
+    require_value(defined($server), 'scrcpy server path is unavailable');
+    my @server_stat = lstat($server);
+    require_value(
+        @server_stat && S_ISREG($server_stat[2]) && $server_stat[4] == 0
+            && $server_stat[3] == 1 && ($server_stat[2] & 0o022) == 0
+            && $server_stat[7] > 0,
+        'scrcpy-server is absent, foreign, or not a managed regular file',
+    );
+    my $metadata_path = File::Spec->catfile(
+        '__INSTALLER_PATH_DIR_USR_LOCAL_SHARE_DOC__', 'scrcpy', 'INSTALLATION.json',
+    );
+    my @metadata_stat = lstat($metadata_path);
+    require_value(
+        @metadata_stat && S_ISREG($metadata_stat[2]) && $metadata_stat[4] == 0
+            && $metadata_stat[3] == 1 && $metadata_stat[7] <= 65_536,
+        'scrcpy installation receipt is absent or unsafe',
+    );
+    open my $metadata_fh, '<', $metadata_path
+        or fail("cannot read scrcpy installation receipt: $!");
+    local $/;
+    my $metadata_text = <$metadata_fh>;
+    close $metadata_fh or fail("cannot close scrcpy installation receipt: $!");
+    my $metadata = eval { decode_json($metadata_text // q{}) };
+    ref($metadata) eq 'HASH' or fail('scrcpy installation receipt is invalid JSON');
+    my $record = $metadata->{files}{ $server };
+    ref($record) eq 'HASH' or fail('scrcpy installation receipt does not describe scrcpy-server');
+    require_value(
+        defined($record->{bytes}) && $record->{bytes} =~ /\A[0-9]+\z/
+            && $record->{bytes} == $server_stat[7],
+        'scrcpy-server size differs from its installation receipt',
+    );
+    require_value(
+        defined($record->{sha256}) && $record->{sha256} eq _sha256_file($server),
+        'scrcpy-server content differs from its installation receipt',
+    );
+    return ($client, $server);
+}
+
+sub _sha256_file {
+    my ($path) = @_;
+    open my $fh, '<', $path or fail("cannot read managed scrcpy artifact: $!");
+    binmode $fh;
+    my $digest = Digest::SHA->new(256);
+    while (1) {
+        my $count = read($fh, my $chunk, 1_048_576);
+        defined($count) or fail("cannot hash managed scrcpy artifact: $!");
+        last if $count == 0;
+        $digest->add($chunk);
+    }
+    close $fh or fail("cannot close managed scrcpy artifact: $!");
+    return $digest->hexdigest;
 }
 
 sub tool {

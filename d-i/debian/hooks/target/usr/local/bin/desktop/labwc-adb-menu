@@ -203,12 +203,6 @@ choose_local_file() {
   choose_text "$prompt" "${HOME%/}/Downloads/"
 }
 
-choose_samsung_firmware_directory() {
-  choose_text \
-    "Managed Samsung firmware directory" \
-    "${HOME%/}/Android/adb/samsung-firmware/"
-}
-
 menu_mode=${1:-all}
 case "$menu_mode" in
   all|server|devices|files|diagnostics|wireless|recovery|fastboot|scrcpy) ;;
@@ -470,11 +464,13 @@ while :; do
             ;;
           'Enable Legacy TCP/IP Port 5555')
             device_serial=$(choose_device) || { menu_failure "$?"; continue; }
-            if confirm_action "Enable unencrypted TCP/IP debugging on ${device_serial}"; then
+            if confirm_phrase \
+              "Enable unencrypted TCP/IP debugging on ${device_serial}; type the exact risk acknowledgement" \
+              "I UNDERSTAND UNENCRYPTED TCPIP 5555"; then
               run_adb_action \
                 enable-tcpip-5555 \
                 "$device_serial" \
-                confirmed-adb-action
+                confirmed-unencrypted-tcpip-5555
             fi
             ;;
           '← Back'|'') break ;;
@@ -534,8 +530,7 @@ while :; do
             'Reboot to Sideload' \
             'Backup Device' \
             'Download Official Samsung Firmware' \
-            'Flash Official Firmware (Keep Data)' \
-            'Flash Official Firmware (Factory Reset)' \
+            'Samsung firmware flashing is unavailable (manual-only)' \
             '← Back'
         ) || exit "$?"
         case "$action" in
@@ -581,33 +576,8 @@ while :; do
                 confirmed-samsung-download
             fi
             ;;
-          'Flash Official Firmware (Keep Data)')
-            firmware_directory=$(choose_samsung_firmware_directory) || exit "$?"
-            if [ -n "$firmware_directory" ] &&
-              confirm_phrase \
-                "Flash verified official firmware with HOME_CSC; firmware may update the partition table and data preservation is not guaranteed" \
-                "FLASH HOME_CSC"
-            then
-              run_adb_action \
-                samsung-flash-keep-data \
-                "$device_serial" \
-                "$firmware_directory" \
-                confirmed-samsung-keep-data-flash
-            fi
-            ;;
-          'Flash Official Firmware (Factory Reset)')
-            firmware_directory=$(choose_samsung_firmware_directory) || exit "$?"
-            if [ -n "$firmware_directory" ] &&
-              confirm_phrase \
-                "ERASE DEVICE and flash verified official firmware; firmware may update the partition table" \
-                "FACTORY RESET"
-            then
-              run_adb_action \
-                samsung-flash-factory-reset \
-                "$device_serial" \
-                "$firmware_directory" \
-                confirmed-samsung-factory-reset
-            fi
+          'Samsung firmware flashing is unavailable (manual-only)')
+            printf '%s\n' 'Samsung flashing is unavailable because the selected device cannot be bound safely across Download Mode. Use the vendor manual procedure.' >&2
             ;;
           '← Back'|'') break ;;
         esac

@@ -20,7 +20,7 @@ use AndroidADB::Firmware::Manifest;
 use AndroidADB::Firmware::Storage;
 use AndroidADB::Lock;
 use AndroidADB::Notification;
-use AndroidADB::Validation qw(fail validate_serial);
+use AndroidADB::Validation qw(fail sanitize_display validate_serial);
 use AndroidADB::Vendor::GooglePixel;
 use AndroidADB::Vendor::Samsung;
 
@@ -115,7 +115,10 @@ sub ensure_action_tools {
         );
     }
     if ($action eq 'mirror-screen') {
-        $self->config->require_tool('scrcpy', 'scrcpy is not installed');
+        my ($client, $server) = $self->config->validate_scrcpy_installation;
+        my $version = $self->command->capture(10, $client, '--version');
+        $version->{status} == 0 && $version->{stdout} =~ /scrcpy/i
+            or fail('scrcpy client smoke check failed; verify the installed client and scrcpy-server release together');
         $self->config->require_tool('wayland_app', 'managed Wayland transient launcher is not installed');
     }
     return;
@@ -191,7 +194,7 @@ sub run_action {
     ) if $action eq 'adb-version';
     if ($action eq 'host-features') {
         my $features = $self->device->capture_host(20, 'host-features');
-        print join("\n", grep { $_ ne q{} } split /,/, $features), "\n";
+        print sanitize_display(join("\n", grep { $_ ne q{} } split /,/, $features)), "\n";
         return 0;
     }
     return $self->device->run_host(20, 'mdns', 'services')
@@ -272,12 +275,15 @@ sub run_action {
         if $action eq 'screenrecord';
     if ($action eq 'logcat-live') {
         $self->device->wait_for_serial($arguments[0]);
-        return $self->command->run_unbounded(
+        my $result = $self->command->capture(
+            $self->config->adb_command_seconds,
             $self->config->require_tool('adb'),
             '-s',
             $arguments[0],
             'logcat',
         );
+        print sanitize_display($result->{stdout}, 1_048_576, 2_000, 4_096);
+        return $result->{status};
     }
     return $self->device->run_serial(
         60,
@@ -300,7 +306,7 @@ sub run_action {
             'auto',
             '--',
             '__INSTALLER_PATH_DIR_USR__/bin/env',
-            'SDL_VIDEO_DRIVER=wayland',
+            'SDL_VIDEODRIVER=wayland',
             $self->config->require_tool('scrcpy'),
             '--serial=' . $arguments[0],
             '--video-codec=h264',
@@ -371,7 +377,7 @@ sub run_action {
             '5555',
         );
         if ($status == 0) {
-            print "TCP/IP debugging is now listening on the device. Treat this as temporary and disable Wireless debugging when finished.\n";
+            print "Unencrypted TCP/IP debugging is listening on device port 5555. Disable it immediately after use with 'adb usb' or by disabling Wireless debugging in Developer Options.\n";
         }
         return $status;
     }

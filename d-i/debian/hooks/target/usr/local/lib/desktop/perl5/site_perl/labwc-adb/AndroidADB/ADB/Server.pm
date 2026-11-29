@@ -2,7 +2,7 @@ package AndroidADB::ADB::Server;
 
 use strict;
 use warnings;
-use Fcntl qw(O_RDONLY O_NOFOLLOW O_NONBLOCK);
+use Fcntl qw(O_RDONLY O_NOFOLLOW O_NONBLOCK S_ISSOCK);
 use File::Basename qw(dirname basename);
 use File::Temp qw(tempfile);
 use Moo;
@@ -27,12 +27,14 @@ sub _property {
     return $value;
 }
 
-sub port_in_use {
+sub socket_is_occupied {
     my ($self) = @_;
-    my $result = $self->command->capture(3, $self->config->require_tool('ss'),
-        '-H', '-ltn', 'sport = :' . $self->config->adb_server_port);
-    $result->{status} == 0 or fail('cannot inspect the ADB listen port');
-    return $result->{stdout} =~ /\S/ ? 1 : 0;
+    my $path = $self->config->adb_server_socket;
+    return 0 if !-e $path && !-l $path;
+    my @st = lstat $path;
+    S_ISSOCK($st[2]) && $st[4] == $< && $st[3] == 1 && ($st[2] & 0077) == 0
+        or fail('ADB socket path is occupied by a foreign or unsafe node');
+    return 1;
 }
 
 sub _read_marker {
@@ -97,24 +99,28 @@ sub clear_marker {
 
 sub probe {
     my ($self) = @_;
-    # An explicit numeric server host uses the ADB remote-client path, avoiding
-    # the local implicit start-server path during a failed readiness probe.
+    # The client environment selects the UID-owned Unix endpoint, avoiding the
+    # local implicit start-server path during a failed readiness probe.
     # Never issue kill-server here; only the owning systemd cgroup is stopped.
     return $self->command->run_quiet_signal('TERM', 1, 2,
-        $self->config->require_tool('adb'), '-H', '127.0.0.1',
-        '-P', $self->config->adb_server_port, 'server-status') == 0 ? 1 : 0;
+        $self->config->require_tool('adb'), 'server-status') == 0 ? 1 : 0;
 }
 
 sub run_foreground {
     my ($self) = @_;
     $self->_invocation;
     $self->_property('MainPID') eq "$$" or fail('foreground ADB must be the unit main process');
-    $self->port_in_use and fail('ADB port is already occupied; refusing to take over another server');
+    if ($self->socket_is_occupied) {
+        unlink $self->config->adb_server_socket
+            or fail("cannot remove the previous managed ADB socket: $!");
+    }
     $self->mark_managed;
     my $adb = $self->config->require_tool('adb');
     # systemd supervises the actual server, not a successful daemon-launch
     # command. A crash is observable and all descendants die with the unit.
-    exec { $adb } $adb, '-L', 'tcp:localhost:' . $self->config->adb_server_port, 'server', 'nodaemon'
+    $ENV{ADB_SERVER_SOCKET} = $self->config->adb_server_endpoint;
+    delete @ENV{qw(ANDROID_ADB_SERVER_PORT ADB_SERVER_PORT ANDROID_SERIAL ADB_TRACE ADB_VENDOR_KEYS ANDROID_HOME ANDROID_SDK_ROOT ADB_MDNS_AUTO_CONNECT)};
+    exec { $adb } $adb, '-L', $self->config->adb_server_endpoint, 'server', 'nodaemon'
         or fail("cannot exec foreground ADB server: $!");
 }
 

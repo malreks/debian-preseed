@@ -21,6 +21,7 @@ desktop_android_platform_tools_validate_policy() {
   : "${ANDROID_PLATFORM_TOOLS_VERSION:?ANDROID_PLATFORM_TOOLS_VERSION must be set}"
   : "${ANDROID_PLATFORM_TOOLS_URL:?ANDROID_PLATFORM_TOOLS_URL must be set}"
   : "${ANDROID_PLATFORM_TOOLS_SHA256:?ANDROID_PLATFORM_TOOLS_SHA256 must be set}"
+  : "${ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES:?ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES must be set}"
   : "${ANDROID_PLATFORM_TOOLS_MAXIMUM_EXTRACTED_BYTES:?ANDROID_PLATFORM_TOOLS_MAXIMUM_EXTRACTED_BYTES must be set}"
   : "${ANDROID_PLATFORM_TOOLS_MAXIMUM_MEMBERS:?ANDROID_PLATFORM_TOOLS_MAXIMUM_MEMBERS must be set}"
 
@@ -48,6 +49,9 @@ desktop_android_platform_tools_validate_policy() {
   esac
 
   desktop_android_platform_tools_validate_unsigned_integer \
+    ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES \
+    "$ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES"
+  desktop_android_platform_tools_validate_unsigned_integer \
     ANDROID_PLATFORM_TOOLS_MAXIMUM_EXTRACTED_BYTES \
     "$ANDROID_PLATFORM_TOOLS_MAXIMUM_EXTRACTED_BYTES"
   desktop_android_platform_tools_validate_unsigned_integer \
@@ -56,6 +60,8 @@ desktop_android_platform_tools_validate_policy() {
 
   [ "$ANDROID_PLATFORM_TOOLS_MAXIMUM_MEMBERS" -ge 12 ] ||
     desktop_android_platform_tools_fail "archive member ceiling is too small"
+  [ "$ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES" -gt 0 ] ||
+    desktop_android_platform_tools_fail "compressed archive ceiling is too small"
 }
 
 desktop_android_platform_tools_preflight_target_architecture() {
@@ -125,6 +131,7 @@ desktop_install_android_platform_tools() {
         --max-redirs 4 \
         --retry 3 \
         --retry-all-errors \
+        --max-filesize "$ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES" \
         --user-agent 'unattended-installer-android-platform-tools/1.0' \
         --header 'Accept: application/zip, application/octet-stream;q=0.9, */*;q=0.1' \
         --output "$platform_tools_archive" \
@@ -135,6 +142,11 @@ desktop_install_android_platform_tools() {
 
   [ -f "$platform_tools_archive_host" ] && [ ! -L "$platform_tools_archive_host" ] ||
     desktop_android_platform_tools_fail "downloaded archive is not a regular file"
+  platform_tools_archive_bytes=$(wc -c <"$platform_tools_archive_host")
+  desktop_android_platform_tools_validate_unsigned_integer \
+    "downloaded archive size" "$platform_tools_archive_bytes"
+  [ "$platform_tools_archive_bytes" -le "$ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES" ] ||
+    desktop_android_platform_tools_fail "downloaded archive exceeds the compressed size ceiling"
   platform_tools_archive_sha256=$(
     capture_in_target \
       "hash downloaded Google Android SDK Platform-Tools archive" \
@@ -160,6 +172,7 @@ desktop_install_android_platform_tools() {
     __INSTALLER_PATH_DIR_USR_BIN__/timeout --signal=TERM --kill-after=5s 315s \
     __INSTALLER_PATH_DIR_USR_BIN__/python3 -I "$platform_tools_extract_helper" \
     "$platform_tools_archive" "$platform_tools_extract_dir" \
+    "$ANDROID_PLATFORM_TOOLS_MAXIMUM_ARCHIVE_BYTES" \
     "$ANDROID_PLATFORM_TOOLS_MAXIMUM_EXTRACTED_BYTES" \
     "$ANDROID_PLATFORM_TOOLS_MAXIMUM_MEMBERS"
   then
@@ -255,14 +268,115 @@ architecture=${ANDROID_PLATFORM_TOOLS_TARGET_ARCHITECTURE}
 EOF
   chmod 0644 "${platform_tools_staged_host}/.release"
 
-  [ ! -L "$platform_tools_install_host" ] ||
-    desktop_android_platform_tools_fail "managed installation path must not be a symlink"
-  rm -rf -- "$platform_tools_install_host"
-  mv "$platform_tools_staged_host" "$platform_tools_install_host"
-  ln -sfn ..__INSTALLER_PATH_DIR_LIB__/android-sdk/platform-tools/adb ${TARGET_ROOT}${DIR_USR_LOCAL_BIN}/adb
-  ln -sfn ..__INSTALLER_PATH_DIR_LIB__/android-sdk/platform-tools/fastboot ${TARGET_ROOT}${DIR_USR_LOCAL_BIN}/fastboot
+  desktop_android_platform_tools_validate_managed_installation
+  desktop_android_platform_tools_publish "$platform_tools_staged_host"
 
   rm -rf -- "${TARGET_ROOT}${platform_tools_work_dir}"
   desktop_log \
     "installed_android_platform_tools version=${platform_tools_revision} architecture=${ANDROID_PLATFORM_TOOLS_TARGET_ARCHITECTURE} archive_sha256=${platform_tools_archive_sha256}"
+}
+
+desktop_android_platform_tools_validate_managed_installation() {
+  [ ! -e "$platform_tools_install_host" ] && [ ! -L "$platform_tools_install_host" ] && return 0
+  [ -d "$platform_tools_install_host" ] && [ ! -L "$platform_tools_install_host" ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools destination is not a managed directory"
+  [ "$(stat -c '%u:%g:%a:%h' "$platform_tools_install_host")" = '0:0:755:1' ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools directory ownership or mode is not managed"
+  release_file="$platform_tools_install_host/.release"
+  [ -f "$release_file" ] && [ ! -L "$release_file" ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools directory has no managed release record"
+  [ "$(stat -c '%u:%g:%a:%h' "$release_file")" = '0:0:644:1' ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools release record is not managed"
+  [ "$(sed -n 's/^version=//p' "$release_file")" = "$ANDROID_PLATFORM_TOOLS_VERSION" ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools release version is not managed"
+  [ "$(sed -n 's/^url=//p' "$release_file")" = "$ANDROID_PLATFORM_TOOLS_URL" ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools release URL is not managed"
+  existing_release_sha256=$(sed -n 's/^archive_sha256=//p' "$release_file")
+  case "$existing_release_sha256" in
+    ''|*[!0123456789abcdef]*) desktop_android_platform_tools_fail "existing Platform-Tools release hash is invalid" ;;
+  esac
+  [ "${#existing_release_sha256}" -eq 64 ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools release hash is invalid"
+  [ "$(sed -n 's/^architecture=//p' "$release_file")" = "$ANDROID_PLATFORM_TOOLS_ARCHITECTURE" ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools architecture is not managed"
+  for required_file in adb fastboot; do
+    required_path="$platform_tools_install_host/$required_file"
+    [ -f "$required_path" ] && [ ! -L "$required_path" ] ||
+      desktop_android_platform_tools_fail "existing Platform-Tools tree is missing $required_file"
+    [ "$(stat -c '%u:%g:%a:%h' "$required_path")" = '0:0:755:1' ] ||
+      desktop_android_platform_tools_fail "existing Platform-Tools file is not managed: $required_file"
+  done
+  source_properties_path="$platform_tools_install_host/source.properties"
+  [ -f "$source_properties_path" ] && [ ! -L "$source_properties_path" ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools tree is missing source.properties"
+  [ "$(stat -c '%u:%g:%a:%h' "$source_properties_path")" = '0:0:644:1' ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools source.properties is not managed"
+  find -P "$platform_tools_install_host" -mindepth 1 \( -type f -o -type d \) -print >/dev/null ||
+    desktop_android_platform_tools_fail "existing Platform-Tools tree cannot be inspected"
+  unsupported_platform_tools_node=$(find -P "$platform_tools_install_host" -mindepth 1 ! -type f ! -type d -print | sed -n '1p')
+  [ -z "$unsupported_platform_tools_node" ] ||
+    desktop_android_platform_tools_fail "existing Platform-Tools tree contains an unmanaged node"
+}
+
+desktop_android_platform_tools_validate_public_link() {
+  link_path=$1
+  expected_target=$2
+  if [ -e "$link_path" ] || [ -L "$link_path" ]; then
+    [ -L "$link_path" ] ||
+      desktop_android_platform_tools_fail "public Platform-Tools path is a foreign non-symlink: $link_path"
+    [ "$(stat -c '%u:%g:%a:%h' "$link_path")" = '0:0:777:1' ] ||
+      desktop_android_platform_tools_fail "public Platform-Tools link is not a managed symlink: $link_path"
+    [ "$(readlink "$link_path")" = "$expected_target" ] ||
+      desktop_android_platform_tools_fail "public Platform-Tools link target is not managed: $link_path"
+  fi
+}
+
+desktop_android_platform_tools_publish() {
+  staged_path=$1
+  public_bin_host=${TARGET_ROOT}${DIR_USR_LOCAL_BIN}
+  adb_link=${public_bin_host}/adb
+  fastboot_link=${public_bin_host}/fastboot
+  adb_target=..__INSTALLER_PATH_DIR_LIB__/android-sdk/platform-tools/adb
+  fastboot_target=..__INSTALLER_PATH_DIR_LIB__/android-sdk/platform-tools/fastboot
+  desktop_android_platform_tools_validate_public_link "$adb_link" "$adb_target"
+  desktop_android_platform_tools_validate_public_link "$fastboot_link" "$fastboot_target"
+  old_tree=${platform_tools_install_root_host}/.platform-tools.old.$$ 
+  old_adb=${public_bin_host}/.adb.old.$$ 
+  old_fastboot=${public_bin_host}/.fastboot.old.$$ 
+  [ ! -e "$old_tree" ] && [ ! -L "$old_tree" ] || desktop_android_platform_tools_fail "Platform-Tools rollback path already exists"
+  [ ! -e "$old_adb" ] && [ ! -L "$old_adb" ] || desktop_android_platform_tools_fail "ADB rollback path already exists"
+  [ ! -e "$old_fastboot" ] && [ ! -L "$old_fastboot" ] || desktop_android_platform_tools_fail "fastboot rollback path already exists"
+  rollback_needed=0
+  if [ -e "$platform_tools_install_host" ]; then mv "$platform_tools_install_host" "$old_tree" || desktop_android_platform_tools_fail "cannot stage the previous Platform-Tools tree"; fi
+  if [ -L "$adb_link" ]; then mv "$adb_link" "$old_adb" || { mv "$old_tree" "$platform_tools_install_host" 2>/dev/null || true; desktop_android_platform_tools_fail "cannot stage the previous adb link"; }; fi
+  if [ -L "$fastboot_link" ]; then mv "$fastboot_link" "$old_fastboot" || { mv "$old_adb" "$adb_link" 2>/dev/null || true; mv "$old_tree" "$platform_tools_install_host" 2>/dev/null || true; desktop_android_platform_tools_fail "cannot stage the previous fastboot link"; }; fi
+  if ! mv "$staged_path" "$platform_tools_install_host"; then
+    mv "$old_fastboot" "$fastboot_link" 2>/dev/null || true
+    mv "$old_adb" "$adb_link" 2>/dev/null || true
+    mv "$old_tree" "$platform_tools_install_host" 2>/dev/null || true
+    desktop_android_platform_tools_fail "cannot publish the staged Platform-Tools tree"
+  fi
+  link_tmp=${public_bin_host}/.adb.new.$$; ln -s "$adb_target" "$link_tmp"
+  if ! mv "$link_tmp" "$adb_link"; then
+    rm -f "$link_tmp"
+    rm -rf -- "$platform_tools_install_host"
+    mv "$old_fastboot" "$fastboot_link" 2>/dev/null || true
+    mv "$old_adb" "$adb_link" 2>/dev/null || true
+    mv "$old_tree" "$platform_tools_install_host" 2>/dev/null || true
+    desktop_android_platform_tools_fail "cannot publish the managed adb link"
+  fi
+  link_tmp=${public_bin_host}/.fastboot.new.$$; ln -s "$fastboot_target" "$link_tmp"
+  if ! mv "$link_tmp" "$fastboot_link"; then
+    rm -f "$link_tmp" "$adb_link"
+    rm -rf -- "$platform_tools_install_host"
+    mv "$old_fastboot" "$fastboot_link" 2>/dev/null || true
+    mv "$old_adb" "$adb_link" 2>/dev/null || true
+    mv "$old_tree" "$platform_tools_install_host" 2>/dev/null || true
+    desktop_android_platform_tools_fail "cannot publish the managed fastboot link"
+  fi
+  [ "$(readlink "$adb_link")" = "$adb_target" ] && [ "$(readlink "$fastboot_link")" = "$fastboot_target" ] ||
+    desktop_android_platform_tools_fail "published Platform-Tools links failed verification"
+  [ "$(stat -c '%u:%g:%a:%h' "$platform_tools_install_host")" = '0:0:755:1' ] ||
+    desktop_android_platform_tools_fail "published Platform-Tools tree failed ownership verification"
+  rm -rf -- "$old_tree" "$old_adb" "$old_fastboot"
 }

@@ -389,8 +389,9 @@ class IntegrationContractTests(unittest.TestCase):
         generic = payload_read_text(
             TARGET / 'usr/local/lib/python3/dist-packages/labwc_managed_app/generic.py')
         self.assertIn("$self->config->require_tool('wayland_app')", runtime)
-        self.assertIn("'SDL_VIDEO_DRIVER=wayland'", runtime)
+        self.assertIn("'SDL_VIDEODRIVER=wayland'", runtime)
         self.assertIn("'--hwdec=auto'", runtime)
+        self.assertNotIn("SDL_VIDEO_DRIVER", runtime)
         self.assertIn('"/usr/bin/systemd-run", "--user", "--quiet", "--collect"', generic)
         self.assertIn('"--slice=app.slice"', generic)
         self.assertIn('"--property=PartOf=labwc-session.target"', generic)

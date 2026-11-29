@@ -8,7 +8,7 @@ use MooX::StrictConstructor;
 use MooX::TypeTiny;
 use Types::Standard qw(Object);
 
-use AndroidADB::Validation qw(fail validate_serial);
+use AndroidADB::Validation qw(fail sanitize_display validate_serial);
 
 has config => (
     is       => 'ro',
@@ -244,7 +244,7 @@ sub device_summary {
         );
         $value =~ s/\r//g;
         $value =~ s/\n+\z//;
-        print "$label: $value\n";
+        print "$label: ", sanitize_display($value, 4096, 4, 1024), "\n";
     }
     return 0;
 }
@@ -253,7 +253,7 @@ sub diagnostics {
     my ($self) = @_;
     $self->server->ensure_responsive;
     my $devices = $self->capture_devices;
-    print $devices;
+    print sanitize_display($devices);
     print "\n" if $devices !~ /\n\z/;
 
     my %counts = (
@@ -294,9 +294,11 @@ sub menu_devices {
             ? 'no-permissions'
             : ($fields[1] // 'unknown');
         my ($model) = $line =~ /(?:^|\s)model:([^\s]+)/;
-        print defined($model)
-            ? "$serial [$state] $model\n"
-            : "$serial [$state]\n";
+        my $safe_serial = sanitize_display($serial, 512, 1, 256);
+        my $safe_model = defined($model) ? sanitize_display($model, 512, 1, 256) : undef;
+        print defined($safe_model)
+            ? "$safe_serial [$state] $safe_model\n"
+            : "$safe_serial [$state]\n";
     }
     return 0;
 }

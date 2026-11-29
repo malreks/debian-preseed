@@ -17,7 +17,9 @@ REQUIRED = {'platform-tools/NOTICE.txt', 'platform-tools/adb',
 MAX_CENTRAL_BYTES = 16 * 1024 * 1024
 
 
-def preflight(stream, size: int, max_members: int, deadline: float) -> None:
+def preflight(stream, size: int, max_archive_bytes: int, max_members: int, deadline: float) -> None:
+    if size > max_archive_bytes:
+        raise ValueError('compressed ZIP archive exceeds the configured ceiling')
     # Bound central-directory allocation before constructing ZipInfo objects.
     stream.seek(max(0, size - 65557))
     tail_start = stream.tell()
@@ -56,8 +58,10 @@ def preflight(stream, size: int, max_members: int, deadline: float) -> None:
     stream.seek(0)
 
 
-def extract(archive_path: Path, output: Path, max_bytes: int, max_members: int) -> None:
-    if not 0 < max_members <= 100_000 or max_bytes <= 0:
+def extract(archive_path: Path, output: Path, max_archive_bytes: int,
+            max_bytes: int, max_members: int) -> None:
+    if (not 0 < max_archive_bytes <= 2 * 1024 * 1024 * 1024
+            or not 0 < max_members <= 100_000 or max_bytes <= 0):
         raise ValueError('invalid extraction limits')
     info = output.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
@@ -70,7 +74,7 @@ def extract(archive_path: Path, output: Path, max_bytes: int, max_members: int) 
         if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.geteuid()
                 or before.st_nlink != 1 or before.st_mode & 0o022):
             raise ValueError('archive must be a direct owned regular file')
-        preflight(stream, before.st_size, max_members, deadline)
+        preflight(stream, before.st_size, max_archive_bytes, max_members, deadline)
         with zipfile.ZipFile(stream) as archive:
             members = archive.infolist()
             nodes: dict[str, str] = {}
@@ -152,11 +156,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('max_archive_bytes', type=int)
     parser.add_argument('max_bytes', type=int)
     parser.add_argument('max_members', type=int)
     args = parser.parse_args()
     try:
-        extract(args.archive, args.output, args.max_bytes, args.max_members)
+        extract(args.archive, args.output, args.max_archive_bytes, args.max_bytes, args.max_members)
     except (OSError, ValueError, zipfile.BadZipFile, NotImplementedError):
         print('fatal: Platform-Tools archive failed bounded extraction; private staging retained', file=sys.stderr)
         return 1

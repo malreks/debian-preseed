@@ -160,9 +160,21 @@ README
         ),
         'Android shared-storage backup failed',
     );
+    $self->storage->enforce_limits(
+        $partial_path,
+        $self->config->adb_transfer_max_bytes,
+        $self->config->adb_transfer_max_files,
+        $self->config->adb_output_reserve_kib,
+    );
 
     my $legacy_status = $self->_legacy_backup($partial_path, $serial);
     my $bugreport_status = $self->_backup_bugreport($partial_path, $serial);
+    $self->storage->enforce_limits(
+        $partial_path,
+        $self->config->adb_transfer_max_bytes,
+        $self->config->adb_transfer_max_files,
+        $self->config->adb_output_reserve_kib,
+    );
     $self->storage->write_text(
         File::Spec->catfile($partial_path, 'backup-status.txt'),
         join(
@@ -315,9 +327,22 @@ sub _backup_bugreport {
         'bugreport',
         $path,
     );
-    return 'created' if $status == 0 && -f $path && !-l $path && -s $path;
+    return 'created'
+        if $status == 0 && -f $path && !-l $path && -s $path
+            && -s $path <= $self->config->adb_bugreport_max_bytes
+            && _zip_signature_is_valid($path);
     unlink $path if -e $path || -l $path;
     return $status == 0 ? 'empty' : 'failed';
+}
+
+sub _zip_signature_is_valid {
+    my ($path) = @_;
+    open my $fh, '<', $path or return 0;
+    binmode $fh;
+    my $header;
+    my $read = read($fh, $header, 4);
+    close $fh or return 0;
+    return defined($read) && $read >= 4 && substr($header, 0, 2) eq 'PK';
 }
 
 sub _write_checksums {
