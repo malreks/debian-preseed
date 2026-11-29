@@ -1,9 +1,15 @@
-# Opt-in Pika policy. Cockatiel is installer-only; package access remains
-# closed below except for the explicit graphics/NVIDIA policy records.
+# Opt-in Pika policy. Cockatiel is installer-only; Nest remains low-priority
+# except for the explicitly requested ALSA ABI pair and graphics/NVIDIA records.
 # Select an initial package explicitly with apt install PACKAGE/pika.
 # Later Pika versions can update that package; this never forces downgrades.
 # To keep one package on Pika even if another archive publishes a newer build,
 # add a package-specific release pin (priority 990) for the exact component.
+
+# Keep the Pika ALSA ABI aligned with the explicitly requested Pika development
+# package. The matching runtime pair must come from the same Nest snapshot.
+Package: libasound2-data libasound2t64
+Pin: release n=pika,c=nest
+Pin-Priority: 990
 
 Package: *
 Pin: release n=pika,c=cockatiel

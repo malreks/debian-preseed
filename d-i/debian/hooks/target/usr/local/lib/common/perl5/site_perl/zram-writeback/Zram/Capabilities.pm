@@ -89,10 +89,18 @@ sub capability_matrix {
     $matrix{compressors}{secondary_advertised} = $secondary // 'unknown';
     $matrix{compressors}{primary} = [ _algorithm_names($primary) ];
     $matrix{compressors}{secondary} = [ _algorithm_names($secondary) ];
+    my ($active_primary) = defined($primary)
+        ? ($primary =~ /\[([A-Za-z0-9_.:+-]+)\]/
+            ? $1
+            : $primary =~ /\A([A-Za-z0-9_.:+-]+)\z/ ? $1 : ())
+        : ();
+    $matrix{compressors}{active_primary} = $active_primary // 'unknown';
     $matrix{compressors}{configured_primary} = cfg_default('ZRAM_COMPRESSION_ALGORITHM', 'unknown');
     $matrix{compressors}{configured_primary_available} = algorithm_available(
         $matrix{compressors}{configured_primary}, $primary,
     ) ? 1 : 0;
+    $matrix{compressors}{configured_primary_active} = defined($active_primary)
+        && $active_primary eq $matrix{compressors}{configured_primary} ? 1 : 0;
     for my $tier (1 .. 3) {
         my $algorithm = cfg_default("ZRAM_TIER${tier}_ALGORITHM", '');
         $matrix{compressors}{"configured_tier${tier}"} = {
@@ -104,7 +112,10 @@ sub capability_matrix {
 
     for my $resource (qw(memory cpu io)) {
         my $path = cfg('ZRAM_PROCFS_ROOT') . "/pressure/$resource";
+        my $enabled = ($resource eq 'cpu' ? cfg_default('ZRAM_CPU_PSI_ENABLE', 1)
+            : $resource eq 'io' ? cfg_default('ZRAM_IO_PSI_ENABLE', 1) : 1) ? 1 : 0;
         $matrix{telemetry}{"psi_$resource"} = _attribute_capability($path, "procfs:pressure/$resource");
+        $matrix{telemetry}{"psi_$resource"}{enabled} = $enabled;
         $matrix{telemetry}{"psi_${resource}_triggers"} = {
             present => -e $path ? 1 : 0,
             readable => -r $path ? 1 : 0,
@@ -113,6 +124,7 @@ sub capability_matrix {
             source => "procfs:pressure/$resource",
             reason => 'trigger registration is verified only by the persistent controller',
             fallback => 'safe-sampler',
+            enabled => $enabled,
         };
     }
     my $mglru = cfg('ZRAM_SYSFS_ROOT') . '/kernel/mm/lru_gen';
@@ -195,11 +207,14 @@ sub capability_matrix {
     $matrix{features}{compaction} = $matrix{telemetry}{zsmalloc_classes}{semantically_verified} ? 'gated' : 'disabled';
     my $all_psi = 1;
     for my $resource (qw(memory cpu io)) {
-        $all_psi = 0 if !$matrix{telemetry}{"psi_$resource"}{semantically_verified};
+        $all_psi = 0 if $matrix{telemetry}{"psi_$resource"}{enabled}
+            && !$matrix{telemetry}{"psi_$resource"}{semantically_verified};
     }
     $matrix{features}{pressure_sampling} = $all_psi ? 'native' : 'safe-sampler';
 
-    if (!$matrix{attributes}{comp_algorithm}{semantically_verified}) {
+    if (!$matrix{attributes}{comp_algorithm}{semantically_verified}
+        || !$matrix{compressors}{configured_primary_available}
+        || !$matrix{compressors}{configured_primary_active}) {
         $matrix{fallback} = 'degraded';
     } elsif (!$matrix{attributes}{recomp_algorithm}{semantically_verified}) {
         $matrix{fallback} = 'primary-only';

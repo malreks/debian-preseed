@@ -4,11 +4,12 @@ use strict;
 use warnings;
 
 use Exporter qw(import);
-use Errno qw(EAGAIN EBUSY ENOMEM EINVAL EACCES EPERM);
+use Errno qw(EAGAIN EBUSY ENOMEM EINVAL EACCES EPERM ENOENT EIO);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 use Zram::Config qw(cfg cfg_default);
 use Zram::Error qw(fatal);
 use Zram::Logger qw(log_msg);
+use Zram::Types qw(count_page_index_spec_pages);
 
 our @EXPORT_OK = qw(
   read_first_line read_uint_attr normalize_attr write_attr_optional write_attr_required
@@ -17,6 +18,7 @@ our @EXPORT_OK = qw(
 );
 
 use constant MAX_ATTR_BYTES => 65_536;
+our $LAST_TRY_ERRNO = 0;
 
 sub _read_attr_bytes {
     my ($path) = @_;
@@ -83,7 +85,14 @@ sub _validate_attr_value {
 sub write_attr_optional {
     my ($path, $value, $desc) = @_;
     _validate_attr_value($desc, $value);
-    return 0 if !-e $path || !-w $path;
+    if (!-e $path) {
+        $! = ENOENT;
+        return 0;
+    }
+    if (!-w $path) {
+        $! = EACCES;
+        return 0;
+    }
     if (_dry_run()) {
         log_msg('info', "dry-run: would set $desc via $path to '$value'");
         return 1;
@@ -111,26 +120,44 @@ sub write_attr_required {
 }
 
 sub try_values {
+    my $result = _try_values_result(@_);
+    $LAST_TRY_ERRNO = $result->{errno};
+    return $result->{accepted} ? 1 : 0;
+}
+
+sub _try_values_result {
     my ($path, $desc, @values) = @_;
-    return 0 if !-e $path || !-w $path;
+    if (!-e $path) {
+        $! = ENOENT;
+        return { accepted => 0, errno => ENOENT };
+    }
+    if (!-w $path) {
+        $! = EACCES;
+        return { accepted => 0, errno => EACCES };
+    }
     my $attempted = 0;
     my $last_error = '';
+    my $last_errno = 0;
     for my $value (@values) {
         next if !defined $value || $value eq '';
         _validate_attr_value($desc, $value);
         $attempted = 1;
         if (_dry_run()) {
             log_msg('info', "dry-run: would set $desc via $path to '$value'");
-            return 1;
+            return { accepted => 1, errno => 0 };
         }
         my $fh;
         if (open $fh, '>', $path) {
             my $ok = print {$fh} "$value\n";
             $ok = close($fh) && $ok;
-            return 1 if $ok;
-            $last_error = "$!";
+            if ($ok) {
+                return { accepted => 1, errno => 0 };
+            }
+            $last_errno = 0 + ($! || EIO);
+            $last_error = "$!" || 'write rejected';
         } else {
-            $last_error = "$!";
+            $last_errno = 0 + ($! || EIO);
+            $last_error = "$!" || 'open rejected';
         }
         $last_error = 'write rejected' if $last_error eq '';
     }
@@ -141,7 +168,9 @@ sub try_values {
     } else {
         log_msg('warning', "none of the candidate values worked for $desc via $path");
     }
-    return 0;
+    $last_errno ||= EIO;
+    $! = $last_errno;
+    return { accepted => 0, errno => $last_errno };
 }
 
 sub zram_fill_pct {
@@ -177,6 +206,28 @@ sub _trigger_counters {
     };
 }
 
+sub _requested_pages {
+    my ($action, $spec) = @_;
+    return 0 if !defined($spec) || $spec eq '';
+    if ($action eq 'writeback') {
+        # A range token represents every page in the inclusive range. This is
+        # deliberately separate from counting token occurrences. Type-only
+        # requests select kernel candidates and have no deterministic page
+        # count, so retain an explicit unknown value for those records.
+        my @page_tokens = grep { /\Apage_(?:index|indexes)=/ } split /\s+/, $spec;
+        return 'unknown' if !@page_tokens;
+        return count_page_index_spec_pages(
+            'zram writeback audit',
+            join(' ', @page_tokens),
+            cfg_default('ZRAM_WRITEBACK_SPEC_MAX_BYTES', 65_536),
+        );
+    }
+    if ($action eq 'recompress' && $spec =~ /(?:\A|\s)max_pages=([0-9]+)(?:\s|\z)/) {
+        return 0 + $1;
+    }
+    return 'unknown';
+}
+
 sub _audited_trigger {
     my ($action, @specs) = @_;
     _validate_attr_value("zram $action trigger", $_) for grep { defined $_ && $_ ne '' } @specs;
@@ -187,8 +238,13 @@ sub _audited_trigger {
     my $spec = $specs[0] // '';
     log_msg('info', "event=trigger-start id=$id action=$action device=" . cfg('ZRAM_SYSFS') .
         ' spec_bytes=' . length($spec) . ' spec=' . substr($spec, 0, 256));
-    my $ok = try_values(cfg('ZRAM_SYSFS') . "/$action", "zram $action trigger", @specs);
-    my $errno = $ok ? 0 : (0 + ($! || 0));
+    $LAST_TRY_ERRNO = 0;
+    my $ok = try_values(
+        cfg('ZRAM_SYSFS') . "/$action",
+        "zram $action trigger",
+        @specs,
+    );
+    my $errno = $ok ? 0 : (0 + ($LAST_TRY_ERRNO || $! || EIO));
     my $after = _trigger_counters();
     my $elapsed_ms = int((clock_gettime(CLOCK_MONOTONIC) - $started) * 1000);
     my ($writes, $bytes, $memory) = ('unknown', 'unknown', 'unknown');
@@ -202,6 +258,11 @@ sub _audited_trigger {
     }
     my $remaining = $after->{remaining} // 'unknown';
     my $result = !$ok ? 'failed' : _dry_run() ? 'dry-run' : 'accepted';
+    my $requested_pages = _requested_pages($action, $spec);
+    my $observed_pages = $action eq 'writeback' && $writes ne 'unknown'
+        ? $writes : 'unknown';
+    my $observed_bytes = $action eq 'writeback' ? $bytes : 'unknown';
+    my $failure_reason = $ok ? '' : ($errno ? "errno=$errno" : 'sysfs operation rejected');
     # These are observed kernel deltas, not claimed NAND writes or exclusive
     # attribution: the kernel may service concurrent swap traffic during a pass.
     my $outcome = {
@@ -209,18 +270,19 @@ sub _audited_trigger {
         generation => $id,
         requested => $spec,
         requested_bytes => length($spec),
-        requested_pages => () = ($spec =~ /(?:page_index=|page_indexes=)/g),
+        requested_pages => $requested_pages,
         accepted => $ok ? 1 : 0,
         errno => $errno,
         retryable => (!$ok && $errno == EAGAIN) ? 1 : 0,
-        observed_pages => 'unknown',
-        observed_bytes => $bytes,
+        observed_pages => $observed_pages,
+        observed_bytes => $observed_bytes,
         duration_ms => $elapsed_ms,
         effective_state => $result,
-        failure_reason => $ok ? '' : ($! || 'sysfs operation rejected'),
+        failure_reason => $failure_reason,
     };
     log_msg($ok ? 'info' : 'warning', "event=trigger-end id=$id action=$action result=$result errno=$errno retryable=$outcome->{retryable} " .
-        "elapsed_ms=$elapsed_ms bd_writes_delta_4k=$writes backing_written_bytes=$bytes " .
+        "elapsed_ms=$elapsed_ms requested_pages=$requested_pages observed_pages=$observed_pages " .
+        "bd_writes_delta_4k=$writes backing_written_bytes=$bytes " .
         "mem_used_delta_bytes=$memory writeback_limit_remaining_4k=$remaining");
     return $outcome;
 }
@@ -254,7 +316,7 @@ sub compact_device {
         observed_bytes => 'unknown',
         duration_ms => int((clock_gettime(CLOCK_MONOTONIC) - $started) * 1000),
         effective_state => $result,
-        failure_reason => $changed ? '' : ($! || 'sysfs compaction rejected'),
+        failure_reason => $changed ? '' : ($errno ? "errno=$errno" : 'sysfs compaction rejected'),
     };
 }
 

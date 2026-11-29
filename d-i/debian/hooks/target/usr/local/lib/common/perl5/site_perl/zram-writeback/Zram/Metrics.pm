@@ -54,7 +54,8 @@ sub previous_working_set_counters {
     return { valid => 0, reason => 'oversized' } if $bytes > MAX_PREVIOUS_METRICS_BYTES;
     return {
         valid => exists($values{refault_anon}) && exists($values{refault_file})
-            && exists($values{activate_anon}) && exists($values{activate_file}) ? 1 : 0,
+            && exists($values{activate_anon}) && exists($values{activate_file})
+            && exists($values{allocstall}) && exists($values{compaction_stall}) ? 1 : 0,
         counters => \%values,
     };
 }
@@ -236,6 +237,7 @@ sub capture_zram_state {
         zsmalloc_freeable_ratio_percent => 'unknown',
         telemetry_state => $pressure->{telemetry_state} // 'unknown',
         vmstat_valid => $vmstat->{valid} ? 1 : 0,
+        vmstat_reason => $vmstat->{reason} // 'unknown',
         refault_anon => $vm->{workingset_refault_anon} // 'unknown',
         refault_file => $vm->{workingset_refault_file} // 'unknown',
         activate_anon => $vm->{workingset_activate_anon} // 'unknown',
@@ -250,7 +252,9 @@ sub capture_zram_state {
         wear_budget_pages_remaining => writeback_budget_pages_available(),
     );
     my $mglru_root = cfg('ZRAM_SYSFS_ROOT') . '/kernel/mm/lru_gen';
-    my $cpu_pressure = Zram::Procfs::pressure_snapshot('cpu');
+    my $cpu_pressure = cfg_default('ZRAM_CPU_PSI_ENABLE', 1)
+        ? Zram::Procfs::pressure_snapshot('cpu')
+        : { some => undef, full => undef };
     $stats{cpu_psi_some_avg10_millionths} = $cpu_pressure->{some} // 'unknown';
     $stats{cpu_psi_full_avg10_millionths} = $cpu_pressure->{full} // 'unknown';
     my $mglru_enabled = read_first_line("$mglru_root/enabled");
@@ -426,7 +430,7 @@ sub capture_zram_state {
         writeback_pass_page_limit writeback_limit_enabled writeback_limit_remaining
         backing_queue_depth backing_rotational
         zsmalloc_freeable_pages zsmalloc_total_pages zsmalloc_freeable_ratio_percent
-        mglru_enabled mglru_min_ttl_ms telemetry_state vmstat_valid
+        mglru_enabled mglru_min_ttl_ms telemetry_state vmstat_valid vmstat_reason
         refault_anon refault_file activate_anon activate_file allocstall
         compaction_stall pswpin pswpout
         capabilities_fallback

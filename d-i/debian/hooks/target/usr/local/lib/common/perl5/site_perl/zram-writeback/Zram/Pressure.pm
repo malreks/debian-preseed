@@ -34,8 +34,10 @@ sub _thresholds {
 sub determine_pressure_state {
     return ('normal', ['pressure policy disabled'], {}) if !cfg('ZRAM_PRESSURE_ENABLED');
     my $memory = memory_pressure_snapshot();
-    my $cpu = pressure_snapshot('cpu');
-    my $io = pressure_snapshot('io');
+    my $cpu = cfg_default('ZRAM_CPU_PSI_ENABLE', 1)
+        ? pressure_snapshot('cpu') : { some => undef, full => undef };
+    my $io = cfg_default('ZRAM_IO_PSI_ENABLE', 1)
+        ? pressure_snapshot('io') : { some => undef, full => undef };
     $memory->{cpu_some_avg10_millionths} = $cpu->{some};
     $memory->{cpu_full_avg10_millionths} = $cpu->{full};
     $memory->{io_some_avg10_millionths} = $io->{some};

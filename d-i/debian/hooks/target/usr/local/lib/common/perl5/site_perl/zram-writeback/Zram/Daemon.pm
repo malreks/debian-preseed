@@ -56,10 +56,32 @@ sub _register_psi_trigger {
     return { fh => $fh, resource => $resource, kind => $kind, stall_us => $stall_us, window_us => $window_us };
 }
 
+sub _psi_resource_enabled {
+    my ($resource) = @_;
+    return 0 if $resource eq 'cpu' && !cfg_default('ZRAM_CPU_PSI_ENABLE', 1);
+    return 0 if $resource eq 'io' && !cfg_default('ZRAM_IO_PSI_ENABLE', 1);
+    return 1;
+}
+
+sub _expected_trigger_count {
+    my $count = 0;
+    for my $resource (qw(memory cpu io)) {
+        next if !_psi_resource_enabled($resource);
+        for my $kind (qw(some full)) {
+            my $stall = $kind eq 'some'
+                ? cfg('ZRAM_DAEMON_PSI_SOME_STALL_US')
+                : cfg('ZRAM_DAEMON_PSI_FULL_STALL_US');
+            $count++ if defined($stall) && $stall > 0;
+        }
+    }
+    return $count;
+}
+
 sub _register_triggers {
     my $window = cfg('ZRAM_DAEMON_PSI_WINDOW_US');
     my @triggers;
     for my $resource (qw(memory cpu io)) {
+        next if !_psi_resource_enabled($resource);
         for my $kind (qw(some full)) {
             my $trigger = _register_psi_trigger(
                 $resource, $kind,
@@ -266,8 +288,12 @@ sub run_daemon {
     my %pending;
     my $fallback_min = cfg_default('ZRAM_DAEMON_FALLBACK_SAMPLE_MIN_SEC', 1);
     my $fallback_max = cfg_default('ZRAM_DAEMON_FALLBACK_SAMPLE_MAX_SEC', 60);
-    my $fallback_ceiling = @triggers == 6 ? $fallback_max : ($fallback_min * 2 < $fallback_max ? $fallback_min * 2 : $fallback_max);
-    my $fallback = @triggers == 6 ? $fallback_max : $fallback_min;
+    my $expected_triggers = _expected_trigger_count();
+    my $safe_sampler = @triggers != $expected_triggers;
+    my $fallback_ceiling = $safe_sampler
+        ? ($fallback_min * 2 < $fallback_max ? $fallback_min * 2 : $fallback_max)
+        : $fallback_max;
+    my $fallback = $safe_sampler ? $fallback_min : $fallback_max;
     my $next_sample = clock_gettime(CLOCK_MONOTONIC);
     log_msg('info', 'zram single-writer controller started');
 
@@ -292,9 +318,22 @@ sub run_daemon {
             $event = 1;
         }
         for my $trigger (@triggers) {
+            next if $trigger->{closed};
             my $events = $poll->events($trigger->{fh});
             if ($events & (POLLERR | POLLHUP | POLLNVAL)) {
                 log_msg('warning', "zram PSI trigger closed resource=$trigger->{resource} kind=$trigger->{kind}");
+                # A descriptor can disappear after successful registration.
+                # Treat that as a permanent loss of the event-driven path for
+                # this daemon instance and immediately return to bounded
+                # short-interval sampling.
+                $trigger->{closed} = 1;
+                $poll->remove($trigger->{fh});
+                close $trigger->{fh};
+                $safe_sampler = 1;
+                $fallback_ceiling = $fallback_min * 2 < $fallback_max
+                    ? $fallback_min * 2 : $fallback_max;
+                $fallback = $fallback_min;
+                $next_sample = clock_gettime(CLOCK_MONOTONIC) + $fallback_min;
                 next;
             }
             $event = 1 if $events & POLLPRI;
@@ -320,7 +359,8 @@ sub run_daemon {
             _persist_controller_state($controller);
         }
         $controller->tuning_applied($decision->{tune}) if defined $decision->{tune};
-        $fallback = $fallback_max if @triggers == 6;
+        my $active_triggers = scalar grep { !$_->{closed} } @triggers;
+        $fallback = $fallback_max if !$safe_sampler && $active_triggers == $expected_triggers;
     }
     # Stop accepting work, then close the socket and persist a final bounded snapshot.
     close $server;

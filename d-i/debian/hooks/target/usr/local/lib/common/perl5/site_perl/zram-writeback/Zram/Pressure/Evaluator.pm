@@ -58,8 +58,8 @@ sub evaluate {
         io_some_avg10_millionths => $io,
         io_full_avg10_millionths => $io_full,
     }) if !defined($available_pct) || !defined($some) || !defined($full)
-        || ($thresholds->{cpu_required} && !defined($cpu))
-        || ($thresholds->{io_required} && !defined($io));
+        || ($thresholds->{cpu_required} && (!defined($cpu) || !defined($cpu_full)))
+        || ($thresholds->{io_required} && (!defined($io) || !defined($io_full)));
 
     push @emergency, $self->_reason("MemAvailablePct=$available_pct<=$emergency_mem")
         if $available_pct <= $emergency_mem;
@@ -70,12 +70,17 @@ sub evaluate {
     push @pressure, $self->_reason('PSI full avg10 reached pressure threshold') if $full >= $pressure_full;
     push @pressure, $self->_reason('MemAvailable bytes below configured floor')
         if $minimum_free > 0 && $available <= $minimum_free;
-    push @pressure, $self->_reason('CPU PSI limits compression admission') if defined($cpu) && $cpu >= $cpu_threshold;
+    # A disabled resource is outside the admission contract. Keep any
+    # sampled value in the facts for diagnostics, but never let its configured
+    # threshold change the policy state.
+    push @pressure, $self->_reason('CPU PSI limits compression admission')
+        if $thresholds->{cpu_required} && defined($cpu) && $cpu >= $cpu_threshold;
     push @pressure, $self->_reason('CPU full PSI limits compression admission')
-        if defined($cpu_full) && $cpu_full >= $cpu_full_threshold;
-    push @pressure, $self->_reason('I/O PSI limits writeback admission') if defined($io) && $io >= $io_threshold;
+        if $thresholds->{cpu_required} && defined($cpu_full) && $cpu_full >= $cpu_full_threshold;
+    push @pressure, $self->_reason('I/O PSI limits writeback admission')
+        if $thresholds->{io_required} && defined($io) && $io >= $io_threshold;
     push @pressure, $self->_reason('I/O full PSI limits writeback admission')
-        if defined($io_full) && $io_full >= $io_full_threshold;
+        if $thresholds->{io_required} && defined($io_full) && $io_full >= $io_full_threshold;
     my $facts = {
         telemetry_state => 'ok', mem_available_bytes => $available, mem_total_bytes => $total,
         mem_available_percent => $available_pct, psi_some_avg10_millionths => $some,

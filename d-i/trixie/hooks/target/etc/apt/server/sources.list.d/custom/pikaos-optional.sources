@@ -1,5 +1,5 @@
-# Optional Pika components. Enable only the desired stanza before refreshing APT.
-# Copied unchanged after installer source modernization.
+# Pika Nest is enabled for the shared build/runtime dependency contract.
+# Other Pika components remain disabled to avoid cross-role candidate drift.
 
 Types: deb
 URIs: https://ppa.pika-os.com/
@@ -15,7 +15,7 @@ Suites: pika
 Components: nest
 Architectures: amd64
 Signed-By: /etc/apt/keyrings/pikaos.asc
-Enabled: no
+Enabled: yes
 
 Types: deb
 URIs: https://ppa.pika-os.com/

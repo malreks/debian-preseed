@@ -350,7 +350,8 @@ sub _compaction_admitted {
         || $stats->{zsmalloc_freeable_ratio_percent} eq 'unknown'
         || $stats->{zsmalloc_freeable_ratio_percent} < cfg('ZRAM_COMPACT_FREEABLE_RATIO_PERCENT');
     return 0 if !_compaction_cooldown_elapsed();
-    return 0 if defined($stats->{cpu_psi_some_avg10_millionths})
+    return 0 if cfg_default('ZRAM_CPU_PSI_ENABLE', 1)
+        && defined($stats->{cpu_psi_some_avg10_millionths})
         && $stats->{cpu_psi_some_avg10_millionths} ne 'unknown'
         && $stats->{cpu_psi_some_avg10_millionths} >= cfg('ZRAM_CPU_PSI_SOME_AVG10_THRESHOLD_UNITS');
     return 1;
@@ -609,7 +610,10 @@ sub run_maintenance {
         writeback_class_caps => _writeback_class_caps($state, $budget_pages_available, $io),
     );
     my $working_set_guard = 0;
-    $working_set_guard = 1 if !$stats->{vmstat_valid} && $state ne 'emergency';
+    # Working-set telemetry is an admission prerequisite for every automatic
+    # state. An emergency does not turn an incomplete counter snapshot into a
+    # safe decision.
+    $working_set_guard = 1 if !$stats->{vmstat_valid};
     if ($previous->{valid} && $stats->{vmstat_valid}) {
         my $refault_now = ($stats->{refault_anon} // 0) + ($stats->{refault_file} // 0);
         my $refault_before = ($previous->{counters}{refault_anon} // 0) + ($previous->{counters}{refault_file} // 0);
@@ -628,7 +632,7 @@ sub run_maintenance {
             $working_set_guard = 1 if $delta > 0;
         }
     }
-    log_msg('info', 'zram working-set guard active; refaults suppress recompression')
+    log_msg('info', 'zram working-set guard active; incomplete or adverse counters suppress automatic maintenance')
         if $working_set_guard;
     if (!block_state_authoritative($stats)) {
         log_msg('warning', 'zram candidate snapshot is not authoritative; automatic targeted writeback suppressed, bounded recompression remains available');

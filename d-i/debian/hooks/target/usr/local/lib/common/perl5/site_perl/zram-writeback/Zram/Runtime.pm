@@ -69,6 +69,8 @@ sub validate_runtime {
     my $capabilities = capability_matrix();
     $capabilities->{attributes}{comp_algorithm}{semantically_verified}
         or die "unavailable: zram compressor capability is not verified\n";
+    $capabilities->{compressors}{configured_primary_active}
+        or die "unsafe: active zram compressor differs from policy\n";
     return 0;
 }
 

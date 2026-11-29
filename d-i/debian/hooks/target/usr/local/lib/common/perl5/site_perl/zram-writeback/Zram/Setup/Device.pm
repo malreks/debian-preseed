@@ -23,6 +23,14 @@ use Managed::Process qw(capture_command status_from_wait);
 has sysfs => (is => 'ro', default => sub { Zram::Setup::Sysfs->new() });
 has backing => (is => 'ro', default => sub { Zram::Setup::BackingDevice->new() });
 
+sub _active_compressor {
+    my ($advertised) = @_;
+    return undef if !defined $advertised;
+    return $1 if $advertised =~ /\[([A-Za-z0-9_.:+-]+)\]/;
+    return $1 if $advertised =~ /\A([A-Za-z0-9_.:+-]+)\z/;
+    return undef;
+}
+
 sub _run {
     my ($self, @command) = @_;
     my $result = capture_command(
@@ -180,6 +188,9 @@ sub _configure_algorithms {
     $available =~ /(?:\A|\s|\[)\Q$primary\E(?:\]|\s|\z)/
         or fatal("primary zram algorithm $primary is unavailable");
     $self->sysfs()->required('comp_algorithm', $primary, 'zram comp_algorithm');
+    my $active = _active_compressor($self->sysfs()->read('comp_algorithm'));
+    defined($active) && $active eq $primary
+        or fatal("zram primary compressor readback differs from policy: active=" . (defined($active) ? $active : 'unknown') . " configured=$primary");
     my $recomp = $self->sysfs()->read('recomp_algorithm');
     for my $tier (1 .. 3) {
         next if !cfg("ZRAM_TIER${tier}_ENABLE");
@@ -208,6 +219,15 @@ sub _configure_algorithms {
         if defined($params) && $params ne '';
 }
 
+sub _validate_active_compressor {
+    my ($self) = @_;
+    my $algorithm = normalize_attr($self->sysfs()->path('comp_algorithm')) // '';
+    my $active = _active_compressor($algorithm);
+    defined($active) && $active eq cfg('ZRAM_COMPRESSION_ALGORITHM')
+        or fatal('active zram primary compressor differs from policy; remediation requires explicit reset');
+    return 1;
+}
+
 sub _configure_writeback {
     my ($self, $writeback_pages) = @_;
     return 0 if !cfg('ZRAM_WRITEBACK_ENABLED');
@@ -229,7 +249,7 @@ sub _configure_writeback {
 }
 
 sub _reconcile_active {
-    my ($self, $size_mib, $mem_mib) = @_;
+    my ($self, $size_mib, $mem_mib, %opts) = @_;
     my $device = cfg('ZRAM_SWAP_DEVICE');
     my $effective_size = $self->sysfs()->read_uint('disksize') // 0;
     my $effective_mem = $self->sysfs()->read_uint('mem_limit') // 0;
@@ -237,9 +257,7 @@ sub _reconcile_active {
     my $want_mem = $mem_mib * 1_048_576;
     $effective_size == $want_size or fatal("active zram disksize mismatch: effective=$effective_size requested=$want_size; reset is an explicit maintenance action");
     $effective_mem == $want_mem or fatal("active zram mem_limit mismatch: effective=$effective_mem requested=$want_mem; reset is an explicit maintenance action");
-    my $algorithm = normalize_attr($self->sysfs()->path('comp_algorithm')) // '';
-    $algorithm =~ /(?:\A|\s|\[)\Q@{[cfg('ZRAM_COMPRESSION_ALGORITHM')]}\E(?:\]|\s|\z)/
-        or fatal('active zram primary compressor differs from policy; remediation requires explicit reset');
+    $self->_validate_active_compressor() if !$opts{compressor_validated};
     if (cfg('ZRAM_WRITEBACK_ENABLED')) {
         my $backing = normalize_attr($self->sysfs()->path('backing_dev')) // '';
         my $configured = cfg('ZRAM_BACKING_DEVICE');
@@ -259,10 +277,12 @@ sub start {
     }
     $self->_wait_for_block($device, 10) or fatal("zram device node not present: $device");
     -d cfg('ZRAM_SYSFS') or fatal('zram sysfs path is unavailable: ' . cfg('ZRAM_SYSFS'));
+    my $uninitialized = $self->_is_uninitialized();
+    $self->_validate_active_compressor() if !$uninitialized;
     my ($size_mib, $mem_mib, $writeback_pages) = $self->_dynamic_sizes();
-    if (!$self->_is_uninitialized()) {
+    if (!$uninitialized) {
         $self->backing()->prepare() if cfg('ZRAM_WRITEBACK_ENABLED');
-        $self->_reconcile_active($size_mib, $mem_mib);
+        $self->_reconcile_active($size_mib, $mem_mib, compressor_validated => 1);
         if (!swap_active($device)) {
             $self->_run('__INSTALLER_PATH_DIR_USR__/sbin/swapon', '-p', cfg('ZRAM_SWAP_PRIORITY'), $device)
                 or fatal("failed to activate matching zram swap $device");

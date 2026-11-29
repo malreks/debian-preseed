@@ -45,6 +45,18 @@ sub _positive_min {
     return $minimum;
 }
 
+sub _io_pressure {
+    my ($sample) = @_;
+    $sample //= io_pressure_snapshot();
+    return $sample if cfg_default('ZRAM_IO_PSI_ENABLE', 1);
+    return {
+        %{$sample},
+        state => 'disabled',
+        throttle => 0,
+        reason => 'policy-disabled',
+    };
+}
+
 sub _device_sysfs_name {
     my ($device) = @_;
     return undef if !defined $device || $device eq '';
@@ -102,7 +114,7 @@ sub _writeback_batch_size_for_state {
 
 sub writeback_batch_size_for_state {
     my ($state, $io) = @_;
-    $io //= io_pressure_snapshot();
+    $io = _io_pressure($io);
     return _writeback_batch_size_for_state(
         $state,
         backing_queue_depth(),
@@ -117,7 +129,7 @@ sub writeback_pass_pages_for_state {
     return 0 if $state eq 'normal';
     return 0 if defined $budget_pages_available && $budget_pages_available <= 0;
 
-    $io //= io_pressure_snapshot();
+    $io = _io_pressure($io);
     my $pass_limit = cfg($STATE_PASS_KEY{$state});
     if ($io->{throttle}) {
         $pass_limit = _positive_min($pass_limit, cfg('ZRAM_IO_PSI_MAX_PAGES_' . uc($state)));
@@ -128,7 +140,7 @@ sub writeback_pass_pages_for_state {
 sub writeback_tuning_snapshot {
     my ($state, $budget_pages_available, $io) = @_;
     _validate_state($state);
-    $io //= io_pressure_snapshot();
+    $io = _io_pressure($io);
     my $configured_target = cfg('ZRAM_WRITEBACK_BATCH_SIZE_ADAPTIVE')
         ? cfg($STATE_BATCH_KEY{$state})
         : cfg('ZRAM_WRITEBACK_BATCH_SIZE');
