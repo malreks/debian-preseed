@@ -30,6 +30,7 @@ has notify_ready => (
 package Labwc::Output::Watcher;
 
 use Errno qw(EINTR);
+use Fcntl qw(F_SETFL O_NONBLOCK);
 use IO::Select ();
 use Moo;
 use MooX::StrictConstructor;
@@ -82,9 +83,17 @@ has stop_requested => (
 
 sub run {
     my ($self) = @_;
-    local $SIG{HUP} = sub { $self->stop_requested(1) };
-    local $SIG{INT} = sub { $self->stop_requested(1) };
-    local $SIG{TERM} = sub { $self->stop_requested(1) };
+    pipe my $signal_reader, my $signal_writer
+        or die "cannot create output watcher signal pipe: $!\n";
+    fcntl($signal_writer, F_SETFL, O_NONBLOCK)
+        or die "cannot make output watcher signal pipe nonblocking: $!\n";
+    my $request_stop = sub {
+        $self->stop_requested(1);
+        syswrite($signal_writer, "x");
+    };
+    local $SIG{HUP} = $request_stop;
+    local $SIG{INT} = $request_stop;
+    local $SIG{TERM} = $request_stop;
     my $monitor;
     my $ok = eval {
         defined($self->udevadm()) or die "udevadm is unavailable\n";
@@ -93,12 +102,14 @@ sub run {
         $monitor = $self->_start_monitor();
         defined($monitor) or die "cannot start udev monitor\n";
         $self->apply_policy()->() if !$self->skip_initial_refresh() && !$self->stop_requested();
-        $self->_event_loop($monitor) if !$self->stop_requested();
+        $self->_event_loop($monitor, $signal_reader) if !$self->stop_requested();
         1;
     };
     my $error = $@;
     $self->_stop_monitor();
     close $monitor if defined $monitor;
+    close $signal_reader;
+    close $signal_writer;
     return 0 if $self->stop_requested();
     if (!$ok) {
         $error =~ s/\s+\z//;
@@ -158,8 +169,8 @@ sub _stop_monitor {
 }
 
 sub _event_loop {
-    my ($self, $monitor) = @_;
-    my $selector = IO::Select->new($monitor);
+    my ($self, $monitor, $signal_reader) = @_;
+    my $selector = IO::Select->new($monitor, $signal_reader);
     my ($buffer, %event) = (q{});
     my ($refresh_at, $first_event);
     while (!$self->stop_requested()) {
@@ -172,12 +183,17 @@ sub _event_loop {
             next;
         }
         # Initial reconciliation, explicit refreshes and settled DRM events own
-        # policy changes. Do not spawn wlr-randr on an idle 30-second timer.
-        my $timeout = defined($refresh_at) ? $refresh_at - $now : 0.5;
-        $timeout = 0.5 if $timeout > 0.5; # Also bounds signal response without pipe activity.
-        $timeout = 0 if $timeout < 0;
+        # policy changes. Signals use the self-pipe, so an idle watcher blocks
+        # until a real DRM event or shutdown request instead of waking on a
+        # fixed timer.
+        my $timeout = defined($refresh_at) ? $refresh_at - $now : undef;
+        $timeout = 0 if defined($timeout) && $timeout < 0;
         my @ready = $selector->can_read($timeout);
         next if !@ready;
+        if (grep { fileno($_) == fileno($signal_reader) } @ready) {
+            sysread($signal_reader, my $ignored, 64);
+            last;
+        }
         my $bytes_read = sysread $monitor, my $chunk, 4096;
         if (!defined $bytes_read) {
             next if $! == EINTR;
@@ -231,7 +247,7 @@ package main;
 use lib '__INSTALLER_PATH_DIR_PERL5_SITE_PERL__/runtime';
 use Managed::Process ();
 
-use Fcntl qw(:DEFAULT :flock F_SETFD FD_CLOEXEC);
+use Fcntl qw(:DEFAULT :flock F_SETFD FD_CLOEXEC F_SETFL O_NONBLOCK);
 use File::Basename qw(dirname);
 use File::Temp qw(tempfile);
 use IO::Handle;

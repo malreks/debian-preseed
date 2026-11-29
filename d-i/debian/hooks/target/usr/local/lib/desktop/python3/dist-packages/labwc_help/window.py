@@ -11,6 +11,18 @@ from .search import SearchIndex
 from .state import StateStore, StateWriter
 
 
+HELP_CSS = """
+.help-sidebar { background: @window_bg_color; }
+.help-hero { padding: 28px 28px 20px; border-radius: 18px; background: alpha(@accent_bg_color, .12); }
+.help-hero-title { font-size: 2.1em; font-weight: 700; }
+.help-hero-subtitle { color: alpha(@window_fg_color, .72); }
+.help-card { padding: 14px 16px; border-radius: 12px; background: alpha(@card_bg_color, .72); }
+.help-code { padding: 12px; border-radius: 10px; background: alpha(@view_bg_color, .84); }
+.help-warning { padding: 12px 16px; border-radius: 10px; background: alpha(@warning_color, .14); }
+.help-empty { padding: 42px 24px; }
+"""
+
+
 def button(icon, tooltip, callback):
     widget = Gtk.Button(tooltip_text=tooltip)
     if icon:
@@ -34,6 +46,9 @@ class HelpWindow(Adw.ApplicationWindow):
         self.state_writer = None
         self.index = None
         self.query_source = 0
+        self._search_query = None
+        self._search_targets = ()
+        self._scroll_generation = 0
         self.category_expanders = {}
         self.toast = Adw.ToastOverlay()
         self.set_content(self.toast)
@@ -43,6 +58,12 @@ class HelpWindow(Adw.ApplicationWindow):
         breakpoint.add_setter(self.split, 'collapsed', True)
         self.add_breakpoint(breakpoint)
         self.set_size_request(320, 360)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(HELP_CSS.encode('utf-8'))
+        display = self.get_display()
+        if display is not None:
+            Gtk.StyleContext.add_provider_for_display(
+                display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         sidebar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -57,6 +78,7 @@ class HelpWindow(Adw.ApplicationWindow):
         self.search.connect('search-changed', self.search_changed)
         self.search.connect('activate', lambda _entry: self.open_first_result())
         nav = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=8, margin_end=8)
+        nav.add_css_class('help-sidebar')
         nav.append(self.search)
         self.topics = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=True)
         self.topics.add_css_class('navigation-sidebar')
@@ -215,6 +237,8 @@ class HelpWindow(Adw.ApplicationWindow):
         self.row('Recent guides', self.icons['recents'], '#recents')
         for cid, category in sorted(self.catalog.categories.items(), key=lambda pair: pair[1]['order']):
             self.category_row(cid, category)
+        self._search_query = None
+        self._search_targets = ()
 
     def row_activated(self, _box, row):
         target = getattr(row, 'target', None)
@@ -233,6 +257,21 @@ class HelpWindow(Adw.ApplicationWindow):
         if record:
             self.history.visit(target, self.article_scroll.get_vadjustment().get_value())
         self.current = target
+        self._scroll_generation += 1
+        if target in self.catalog.articles:
+            self.header.set_title_widget(Adw.WindowTitle(
+                title=self.catalog.articles[target].title,
+                subtitle='Offline guide'))
+        elif target.startswith('@') and target[1:] in self.catalog.categories:
+            self.header.set_title_widget(Adw.WindowTitle(
+                title=self.catalog.categories[target[1:]]['title'],
+                subtitle='Guide category'))
+        elif target == '#bookmarks':
+            self.header.set_title_widget(Adw.WindowTitle(title='Bookmarks', subtitle='Saved guides'))
+        elif target == '#recents':
+            self.header.set_title_widget(Adw.WindowTitle(title='Recent guides', subtitle='Reading history'))
+        else:
+            self.header.set_title_widget(Adw.WindowTitle(title='Help', subtitle='Offline desktop guides'))
         self.back_button.set_sensitive(self.history.position > 0)
         self.forward_button.set_sensitive(self.history.position + 1 < len(self.history.entries))
         self.bookmark_button.set_sensitive(target in self.catalog.articles)
@@ -245,8 +284,19 @@ class HelpWindow(Adw.ApplicationWindow):
         self.find_entry.set_visible(False)
         if not target:
             self.reader.clear()
-            self.reader.append(label('Welcome to Help', css='title-1'))
-            self.reader.append(label('Practical guides for your managed Debian desktop. All guides are available offline. Commands are displayed for you to review and copy; Help never runs them.'))
+            hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            hero.add_css_class('help-hero')
+            title = Gtk.Label(label='Welcome to Help', xalign=0)
+            title.add_css_class('help-hero-title')
+            hero.append(title)
+            subtitle = Gtk.Label(label='Practical guides for your managed Debian desktop. Everything is available offline.', xalign=0, wrap=True)
+            subtitle.add_css_class('help-hero-subtitle')
+            hero.append(subtitle)
+            search_button = Gtk.Button(label='Search guides', halign=Gtk.Align.START)
+            search_button.connect('clicked', lambda _b: (self.split.set_show_content(False), self.search.grab_focus()))
+            hero.append(search_button)
+            self.reader.append(hero)
+            self.reader.append(label('Commands are displayed for review and copying. Help never runs them.', css='dim-label'))
             self.reader.append(label('Featured guides', css='title-2'))
             self.article_buttons(self.catalog.featured)
             if self.state and self.state.data['recents']:
@@ -310,6 +360,7 @@ class HelpWindow(Adw.ApplicationWindow):
             if identifier in self.catalog.articles:
                 article = self.catalog.articles[identifier]
                 item = Gtk.Button()
+                item.add_css_class('help-card')
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
                 box.append(Gtk.Label(label=article.title, xalign=0, wrap=True))
                 box.append(Gtk.Label(label=article.summary, xalign=0, wrap=True))
@@ -346,6 +397,11 @@ class HelpWindow(Adw.ApplicationWindow):
             self.populate_sidebar()
             return GLib.SOURCE_REMOVE
         results = self.index.search(query)
+        targets = tuple(result.id for result in results)
+        if query == self._search_query and targets == self._search_targets:
+            return GLib.SOURCE_REMOVE
+        self._search_query = query
+        self._search_targets = targets
         self.clear_sidebar()
         self.category_expanders = {}
         for result in results:
@@ -366,6 +422,8 @@ class HelpWindow(Adw.ApplicationWindow):
             GLib.source_remove(self.query_source)
             self.query_source = 0
         self.persist()
+        if self.state_writer:
+            self.state_writer.flush()
         return False
 
     def persist(self, *, record_scroll=True):
@@ -392,7 +450,10 @@ class HelpWindow(Adw.ApplicationWindow):
             self.restore_scroll(entry[1])
 
     def restore_scroll(self, value):
+        generation = self._scroll_generation
         def restore(_widget, _clock):
+            if generation != self._scroll_generation:
+                return GLib.SOURCE_REMOVE
             adjustment = self.article_scroll.get_vadjustment()
             adjustment.set_value(min(value, max(0, adjustment.get_upper() - adjustment.get_page_size())))
             return GLib.SOURCE_REMOVE

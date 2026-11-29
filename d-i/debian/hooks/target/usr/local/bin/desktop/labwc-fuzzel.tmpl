@@ -242,25 +242,44 @@ def capture(argv: list[str], input_stream: BinaryIO | int, *, output_limit: int,
     diagnostics = bytearray()
     process = subprocess.Popen(argv, stdin=input_stream, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, close_fds=True)
+    pidfd = None
     try:
         if on_start is not None:
             on_start(process.pid)
+        # Register child exit with the same selector as stdout/stderr. This
+        # removes the periodic poll while an interactive Fuzzel instance is
+        # waiting for input. Older kernels use pipe EOF and bounded wait below.
+        try:
+            pidfd = os.pidfd_open(process.pid, 0)
+        except (AttributeError, OSError):
+            pidfd = None
         with selectors.DefaultSelector() as reader:
             for stream, target, limit in ((process.stdout, output, output_limit),
                                            (process.stderr, diagnostics, MAX_DIAGNOSTICS)):
                 os.set_blocking(stream.fileno(), False)
                 reader.register(stream, selectors.EVENT_READ, (target, limit))
+            if pidfd is not None:
+                reader.register(pidfd, selectors.EVENT_READ, None)
             exited_at = None
             while reader.get_map():
                 now = time.monotonic()
                 if deadline is not None and now >= deadline:
                     raise Error('Fuzzel output resolver exceeded its deadline')
-                if process.poll() is not None:
-                    if exited_at is None:
-                        exited_at = now
-                    elif now - exited_at >= 2:
+                timeout = None if deadline is None else max(0.0, deadline - now)
+                if exited_at is not None:
+                    timeout = min(2.0 - (now - exited_at), timeout) if timeout is not None else 2.0 - (now - exited_at)
+                    if timeout <= 0:
                         raise Error('Fuzzel output channel did not close after exit')
-                for entry, _ in reader.select(timeout=0.1):
+                events = reader.select(timeout=timeout)
+                if not events:
+                    if deadline is not None:
+                        raise Error('Fuzzel output resolver exceeded its deadline')
+                    raise Error('Fuzzel output channel did not close after exit')
+                for entry, _ in events:
+                    if pidfd is not None and entry.fd == pidfd:
+                        reader.unregister(entry.fileobj)
+                        exited_at = time.monotonic()
+                        continue
                     block = os.read(entry.fd, 16384)
                     if not block:
                         reader.unregister(entry.fileobj)
@@ -269,15 +288,15 @@ def capture(argv: list[str], input_stream: BinaryIO | int, *, output_limit: int,
                     if len(target) + len(block) > limit:
                         raise Error('Fuzzel output or diagnostics exceed their byte budget')
                     target.extend(block)
-            # A child may close both pipes before exiting. Continue respecting
-            # the resolver deadline; a native menu remains intentionally interactive.
-            while process.poll() is None:
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise Error('Fuzzel output resolver exceeded its deadline')
-                try:
-                    process.wait(timeout=0.1)
-                except subprocess.TimeoutExpired:
-                    pass
+            # Reap once after descriptor readiness instead of polling in a
+            # short sleep loop. The resolver deadline remains authoritative.
+            wait_timeout = None
+            if deadline is not None:
+                wait_timeout = max(0.0, deadline - time.monotonic())
+            try:
+                process.wait(timeout=wait_timeout)
+            except subprocess.TimeoutExpired as error:
+                raise Error('Fuzzel output resolver exceeded its deadline') from error
         return process.returncode, bytes(output), bytes(diagnostics)
     finally:
         try:
@@ -285,6 +304,8 @@ def capture(argv: list[str], input_stream: BinaryIO | int, *, output_limit: int,
             if on_stopped is not None:
                 on_stopped()
         finally:
+            if pidfd is not None:
+                os.close(pidfd)
             process.stdout.close()
             process.stderr.close()
 
@@ -1049,11 +1070,15 @@ def cli() -> int:
         scope = options.scope
         if not os.access(FUZZEL, os.X_OK):
             raise Error('fuzzel is not installed')
-        argv = profile_arguments(options, settings)
         with runtime_lock(settings) as root:
             if root is None:
                 log_event('action', 'already-open', scope, 'mode=' + options.mode)
                 return MENU_DISMISSED_STATUS if options.picker else 0
+            # Reject duplicate requests before resolving output topology or
+            # validating the profile's full geometry. Those operations may
+            # invoke the output watcher and are unnecessary while another
+            # native picker owns the session lock.
+            argv = profile_arguments(options, settings)
             # Fuzzel takes focus directly. Do not reload Waybar here: its
             # ExecReload path reconstructs every bar and causes a visible blink.
             return invoke(options, argv, root)

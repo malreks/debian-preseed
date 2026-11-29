@@ -104,6 +104,9 @@ def supervise(command: list[str], messages: set[bytes], *, signals=SIGNALS) -> i
     buffers = {}
     outputs = []
     exited_at = None
+    pidfd = None
+    status = None
+    child_exited = False
     try:
         # poll accepts regular-file output as well as pipes/journal sockets.
         with selectors.PollSelector() as selector:
@@ -111,6 +114,18 @@ def supervise(command: list[str], messages: set[bytes], *, signals=SIGNALS) -> i
                 outputs.append(OutputBuffer(stream))
             child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, close_fds=True, bufsize=0)
+            # Linux pidfds make child exit an event in the same selector as the
+            # output pipes.  This avoids a periodic poll wakeup while the dock
+            # is idle, while retaining the bounded fallback for older kernels.
+            if hasattr(os, 'pidfd_open'):
+                try:
+                    pidfd = os.pidfd_open(child.pid, 0)
+                    os.set_blocking(pidfd, False)
+                    selector.register(pidfd, selectors.EVENT_READ, ('child-exit', child))
+                except (AttributeError, OSError):
+                    if pidfd is not None:
+                        os.close(pidfd)
+                    pidfd = None
             sources = dict(zip((child.stdout, child.stderr), outputs))
             for source in sources:
                 os.set_blocking(source.fileno(), False)
@@ -121,10 +136,12 @@ def supervise(command: list[str], messages: set[bytes], *, signals=SIGNALS) -> i
             while True:
                 coalescer.flush()
                 now = time.monotonic()
-                status = child.poll()
+                if pidfd is None and not child_exited:
+                    status = child.poll()
+                    child_exited = status is not None
                 if status is None and stop_at is not None and now - stop_at >= 5:
                     child.kill()
-                if status is not None:
+                if child_exited:
                     exited_at = exited_at or now
                     if not sources:
                         coalescer.flush(final=True)
@@ -152,7 +169,22 @@ def supervise(command: list[str], messages: set[bytes], *, signals=SIGNALS) -> i
                         selector.register(output.fd, selectors.EVENT_WRITE, output)
                     elif writing and not output.pending:
                         selector.unregister(output.fd)
-                for key, _ in selector.select(timeout=0.25):
+                deadlines = []
+                if stop_at is not None and not child_exited:
+                    deadlines.append(stop_at + 5)
+                if exited_at is not None:
+                    deadlines.append(exited_at + 2)
+                # The coalescer has no work while the dock is quiet. Avoid a
+                # recurring wakeup solely to check an empty repeat buffer.
+                if coalescer.repeats:
+                    deadlines.append(coalescer.last + coalescer.interval)
+                timeout = max(0.0, min(deadlines) - time.monotonic()) if deadlines else None
+                for key, _ in selector.select(timeout=timeout):
+                    if key.data and isinstance(key.data, tuple) and key.data[0] == 'child-exit':
+                        status = child.wait()
+                        child_exited = True
+                        selector.unregister(key.fileobj)
+                        continue
                     if isinstance(key.fileobj, int):
                         key.data.drain()
                         continue
@@ -195,6 +227,11 @@ def supervise(command: list[str], messages: set[bytes], *, signals=SIGNALS) -> i
                     for stream in (child.stdout, child.stderr):
                         if stream is not None:
                             stream.close()
+            if pidfd is not None:
+                try:
+                    os.close(pidfd)
+                except OSError:
+                    pass
         finally:
             try:
                 # stdout/stderr may share an open-file description; reverse

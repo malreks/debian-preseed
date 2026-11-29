@@ -340,9 +340,9 @@ desktop_android_platform_tools_publish() {
   fastboot_target=..__INSTALLER_PATH_DIR_LIB__/android-sdk/platform-tools/fastboot
   desktop_android_platform_tools_validate_public_link "$adb_link" "$adb_target"
   desktop_android_platform_tools_validate_public_link "$fastboot_link" "$fastboot_target"
-  old_tree=${platform_tools_install_root_host}/.platform-tools.old.$$
-  old_adb=${public_bin_host}/.adb.old.$$
-  old_fastboot=${public_bin_host}/.fastboot.old.$$
+  old_tree=${platform_tools_install_root_host}/.platform-tools.old.$$ 
+  old_adb=${public_bin_host}/.adb.old.$$ 
+  old_fastboot=${public_bin_host}/.fastboot.old.$$ 
   [ ! -e "$old_tree" ] && [ ! -L "$old_tree" ] || desktop_android_platform_tools_fail "Platform-Tools rollback path already exists"
   [ ! -e "$old_adb" ] && [ ! -L "$old_adb" ] || desktop_android_platform_tools_fail "ADB rollback path already exists"
   [ ! -e "$old_fastboot" ] && [ ! -L "$old_fastboot" ] || desktop_android_platform_tools_fail "fastboot rollback path already exists"

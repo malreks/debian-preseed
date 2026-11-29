@@ -11,8 +11,14 @@ from .catalog import INLINE
 def highlight(source: str, query: str) -> str:
     if not query:
         return escape(source)
-    return ''.join(('<b><u>' + escape(part) + '</u></b>') if i % 2 else escape(part)
-                   for i, part in enumerate(re.split('(' + re.escape(query) + ')', source, flags=re.I)))
+    matcher = re.compile(re.escape(query), re.IGNORECASE)
+    chunks, offset = [], 0
+    for match in matcher.finditer(source):
+        chunks.append(escape(source[offset:match.start()]))
+        chunks.append('<b><u>' + escape(match.group(0)) + '</u></b>')
+        offset = match.end()
+    chunks.append(escape(source[offset:]))
+    return ''.join(chunks)
 
 
 def markup(source: str, query: str = '') -> str:
@@ -34,7 +40,7 @@ def markup(source: str, query: str = '') -> str:
 def label(source: str, *, css: str = '', query: str = '', activate=None) -> Gtk.Label:
     widget = Gtk.Label(xalign=0, wrap=True, selectable=True, hexpand=True)
     widget.set_markup(markup(source, query))
-    widget.set_wrap_mode(2)  # Pango.WrapMode.WORD_CHAR, including long command names.
+    widget.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
     if css:
         widget.add_css_class(css)
     # Never allow GTK's default external URI launch, even for headings/snippets.
@@ -46,6 +52,7 @@ class Reader(Gtk.Box):
     def __init__(self, activate, notify, copy_icon, list_marker):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16,
                          margin_top=24, margin_bottom=32, margin_start=24, margin_end=24)
+        self.add_css_class('help-reader')
         self.activate = activate
         self.notify = notify
         self.copy_icon = copy_icon
@@ -92,6 +99,7 @@ class Reader(Gtk.Box):
                 view.get_buffer().set_text(block['text'])
                 container.append(view)
                 container.add_css_class('card')
+                container.add_css_class('help-code')
                 self.text_widgets.append(view)
                 self.append(container)
             else:
@@ -100,6 +108,8 @@ class Reader(Gtk.Box):
                 for source in sources:
                     css = 'title-2' if kind == 'heading' and block['level'] == 2 else 'title-3' if kind == 'heading' else 'warning' if kind == 'warning' else ''
                     widget = label(source, css=css, query=query, activate=self.activate)
+                    if kind == 'warning':
+                        widget.add_css_class('help-warning')
                     widget.set_attributes(self._attributes(widget, size))
                     self.text_widgets.append(widget)
                     self.append(widget)

@@ -787,6 +787,7 @@ def synchronize_catalog(account_home: str, desktop_dir: str, uid: int, gid: int,
                     destination.unlink()
                     effective.pop(name)
     published = set()
+    dock_changed = False
     for name, source in sorted(effective.items()):
         text = read_regular_text(str(source), {0, uid}, allow_root_group_write=source.parent != pathlib.Path(desktop_dir))
         if source.parent != pathlib.Path(desktop_dir):
@@ -840,7 +841,7 @@ def synchronize_catalog(account_home: str, desktop_dir: str, uid: int, gid: int,
                 target['Exec'] = target.get('X-Labwc-ManagedExec') or prefix + ' -- ' + target['Exec']
             target['DBusActivatable'] = 'false'
             target['StartupNotify'] = 'false'
-            write_desktop_file(str(dock_apps / name), clone, uid, gid, validate)
+            dock_changed = write_desktop_file(str(dock_apps / name), clone, uid, gid, validate) or dock_changed
             published.add(name)
         except (configparser.Error, ValueError) as exc:
             # One malformed vendor entry must not remove the rest of the menu.
@@ -851,11 +852,13 @@ def synchronize_catalog(account_home: str, desktop_dir: str, uid: int, gid: int,
         if old.name not in published:
             read_regular_text(str(old), {uid})
             old.unlink()
-    descriptor = os.open(dock_apps, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+            dock_changed = True
+    if dock_changed:
+        descriptor = os.open(dock_apps, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
     payload = json.dumps(current, sort_keys=True) + '\n'
     if len(payload.encode('utf-8')) > 1024 * 1024:
         raise RuntimeError('managed desktop catalog state exceeds its bound')
@@ -909,10 +912,15 @@ def main() -> int:
         print(f"fatal: {exc}", file=sys.stderr)
         return 1
 
-    # Keep the descriptor alive until this invocation exits; never unlink locks.
-    synchronization_lock = acquire_lock(desktop_dir, uid, gid)
+    # Coalesce bursts before taking the account lock.  Waiting while holding
+    # the lock serializes unrelated refreshes and causes every path event to
+    # queue behind an otherwise idle synchronizer.  Reading the inputs after
+    # the delay gives this invocation the latest durable snapshot while the
+    # existing lock still protects the publication itself.
     if delay:
         time.sleep(delay)
+    # Keep the descriptor alive until this invocation exits; never unlink locks.
+    synchronization_lock = acquire_lock(desktop_dir, uid, gid)
     configured_defaults.cache_clear()
     acceleration_availability = load_acceleration_availability(DEFAULTS_PATH)
     validate = shutil.which("desktop-file-validate")

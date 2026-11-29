@@ -112,8 +112,12 @@ def read_module(home: Path, module_name: str) -> tuple[Path, Path, dict[str, str
         raise ValueError("invalid Waybar menu action")
     menu_path = secure_path(home / ".config" / "waybar" / "gtk" / POPUPS[module_name][1])
     style_path = secure_path(home / ".config" / "waybar" / "style" / "gtk.css")
-    if len(read_regular(menu_path, MAX_MENU_BYTES)) > MAX_MENU_BYTES:
-        raise ValueError("Waybar menu asset is too large")
+    # ``prepared_menu_xml`` performs the bounded read and XML parse on the
+    # same path during popup activation.  Do not read the menu a second time
+    # here just to repeat the size check.  Keeping the check at the parser
+    # boundary also makes the validation and the bytes handed to GTK one
+    # operation, so a concurrent replacement cannot make us validate one
+    # snapshot and render another without the parser's own checks noticing.
     return menu_path, style_path, actions
 
 

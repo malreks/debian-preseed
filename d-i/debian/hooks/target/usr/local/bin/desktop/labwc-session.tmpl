@@ -377,20 +377,47 @@ __INSTALLER_PATH_DIR_USR__/bin/timeout --kill-after=1s 10s "$systemctl_cmd" --us
 # Drop a pause left by an interrupted previous desktop login before clients start.
 __INSTALLER_PATH_DIR_USR__/bin/rm -f -- "$XDG_RUNTIME_DIR/labwc-idle.json" 9>&- || exit 1
 # Import static values only; autostart adds the actual Wayland socket and PID.
-# Import only exported names so systemctl does not warn that atomic KMS's
-# absent WLR_DRM_NO_ATOMIC override is missing. Never inspect/log their values.
+# Discover exported names with one bounded shell snapshot instead of spawning
+# printenv once for every candidate.  The PATH probe keeps the existing
+# helper/permission failure contract while the allowlist still controls which
+# names reach the user manager.  Never inspect or log the values.
+if __INSTALLER_PATH_DIR_USR__/bin/printenv PATH >__INSTALLER_PATH_DIR_DEV__/null; then
+  :
+else
+  environment_status=$?
+  [ "$environment_status" -eq 1 ] || {
+    printf 'fatal: unable to inspect compositor environment\n' >&2
+    exit 1
+  }
+fi
+exported_compositor_names=$(
+  export -p |
+    __INSTALLER_PATH_DIR_USR__/bin/awk -v wanted="$compositor_environment_names" '
+      BEGIN {
+        count = split(wanted, names, " ")
+        for (i = 1; i <= count; i++) allowed[names[i]] = 1
+      }
+      /^export / {
+        value = $0
+        sub(/^export /, "", value)
+        sub(/=.*/, "", value)
+        if (allowed[value]) print value
+      }
+      /^declare -x / {
+        value = $0
+        sub(/^declare -x /, "", value)
+        sub(/=.*/, "", value)
+        if (allowed[value]) print value
+      }
+    '
+)
 set --
+# Preserve the authored allowlist order while selecting only exported names.
 # shellcheck disable=SC2086
 for environment_name in $compositor_environment_names; do
-  if __INSTALLER_PATH_DIR_USR__/bin/printenv "$environment_name" >__INSTALLER_PATH_DIR_DEV__/null; then
-    set -- "$@" "$environment_name"
-  else
-    environment_status=$?
-    [ "$environment_status" -eq 1 ] || {
-      printf 'fatal: unable to inspect compositor environment variable %s\n' "$environment_name" >&2
-      exit 1
-    }
-  fi
+  case " $exported_compositor_names " in
+    *" $environment_name "*) set -- "$@" "$environment_name" ;;
+  esac
 done
 [ "$#" -gt 0 ] || {
   printf 'fatal: no exported compositor environment variables were selected\n' >&2

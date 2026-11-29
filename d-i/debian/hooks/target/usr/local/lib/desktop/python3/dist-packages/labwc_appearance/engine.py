@@ -182,9 +182,6 @@ def apply_choice(argv: list[str]) -> list[str]:
                 require_icon_installed(current['icon_theme'])
             if 'pointer' in affected:
                 require_pointer_installed(current['pointer_theme'])
-            # Capture dock liveness in the journal *before* stopping it. Recovery
-            # can restart it even after a power failure at the next invocation.
-            dock_running = 'dock' in affected and service.active('crystal-dock.service')
             token = uuid.uuid4().hex
             old_settings = settings() if 'theme' in affected else None
             new_settings = None
@@ -225,6 +222,19 @@ def apply_choice(argv: list[str]) -> list[str]:
                 expected[path] = raw
             updates[CONFIG] = (json.dumps(current, sort_keys=True, indent=2) + '\n').encode()
             journal = transaction.plan(home, updates, token, expected=expected)
+            # A selected value can be identical to the effective native state.
+            # Resolve the candidate bytes before touching the dock, creating a
+            # journal, or asking Polkit.  This also repairs genuine drift,
+            # because the comparison is against the operation-local file
+            # snapshot rather than the selected labels alone.
+            settings_changed = old_settings is not None and old_settings != new_settings
+            if not journal['new'] and not settings_changed and not greeter:
+                return []
+            # Capture dock liveness in the journal *before* stopping it.
+            # Recovery can restart it after a power failure at the next
+            # invocation.  The probe is deliberately after the no-op fast
+            # path so an unchanged Apply has no service side effects.
+            dock_running = 'dock' in affected and service.active('crystal-dock.service')
             journal.update(greeter=greeter, dockRunning=dock_running, filesStarted=False,
                            oldSettings=old_settings, newSettings=new_settings)
             transaction.validate(journal, user_paths() | {CONFIG})

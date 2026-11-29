@@ -1034,11 +1034,15 @@ def reconcile(*, force: bool = False, post_invoke: bool = False, names: set[str]
             return
         defaults = load_defaults()
         generate_overrides(defaults, names)
+        # Take one post-publication output snapshot and reuse it for both the
+        # database-dirty decision and the durable source state.  The previous
+        # implementation hashed the same tree again for each branch.
+        after_output = fingerprint(output=True) if names is None or DATABASE_DIRTY.exists() else ''
         if DATABASE_DIRTY.exists():
             trusted_file(DATABASE_DIRTY)
             # No DB churn for a failed validation/crash before publication, or
             # a batch with no net output changes. Failed updates retain intent.
-            if DATABASE_DIRTY.read_text().strip() != fingerprint(output=True):
+            if DATABASE_DIRTY.read_text().strip() != after_output:
                 subprocess.run([str(DATABASE_TOOL), str(OUTPUT_DIR)], env=SAFE_ENV,
                                check=True, timeout=30)
             DATABASE_DIRTY.unlink()
@@ -1054,7 +1058,7 @@ def reconcile(*, force: bool = False, post_invoke: bool = False, names: set[str]
                 SOURCE_STATE.unlink()
                 fsync_directory(STATE_DIR)
             return
-        state = {'source': source, 'output': fingerprint(output=True), 'final': post_invoke,
+        state = {'source': source, 'output': after_output, 'final': post_invoke,
                  'manifest': hashlib.sha256(MANIFEST.read_bytes()).hexdigest()}
         payload = json.dumps(state, sort_keys=True) + '\n'
         if not SOURCE_STATE.exists() or SOURCE_STATE.read_text(encoding='utf-8') != payload:

@@ -43,6 +43,20 @@ def refresh(components: set[str]) -> list[str]:
         ('pointer', 'labwc-compositor.service', ['kill', '--kill-whom=main', '--signal=SIGHUP',
                                                   'labwc-compositor.service']),
     )
+    # A combined preset can affect several components backed by one unit.  Take
+    # one state snapshot per unit for the whole refresh plan, then issue at most
+    # one action for that unit.  The snapshot is operation-local and is never
+    # used as an authority for a later transaction.
+    states: dict[str, bool] = {}
+    for component, unit, _arguments in actions:
+        if component in components and unit not in states:
+            try:
+                states[unit] = active(unit)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                # Preserve the refresh warning contract when the one shared
+                # liveness snapshot times out or cannot be queried.
+                states[unit] = False
+                warnings.append(str(error))
     for component, unit, arguments in actions:
         if component not in components:
             continue
@@ -51,7 +65,7 @@ def refresh(components: set[str]) -> list[str]:
         if component == 'pointer' and 'theme' in components:
             continue  # Both settings use the same compositor SIGHUP.
         try:
-            if active(unit):
+            if states.get(unit, False):
                 if component == 'mako':
                     # Mako reloads its configuration in place and retains
                     # notification history; restarting the service creates a

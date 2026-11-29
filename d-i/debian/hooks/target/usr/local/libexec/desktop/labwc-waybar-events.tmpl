@@ -152,11 +152,20 @@ class Reader:
         if changed.n_children() > 256 or invalidated.n_children() > 256:
             return
         wanted = "Modes" if self.mode == "notifications" else "ActiveState"
-        names = [changed.get_child_value(i).get_child_value(0).get_string() for i in range(changed.n_children())]
-        names.extend(invalidated.get_child_value(i).get_string() for i in range(invalidated.n_children()))
-        if wanted in names:
-            self.generation += 1
-            self.queue()
+        # Stop as soon as the property of interest is found.  The previous
+        # list construction walked and retained every changed/invalidated
+        # property even though only one name can trigger a refresh.  D-Bus
+        # bounds above remain the trust boundary for malformed signals.
+        for index in range(changed.n_children()):
+            if changed.get_child_value(index).get_child_value(0).get_string() == wanted:
+                self.generation += 1
+                self.queue()
+                return
+        for index in range(invalidated.n_children()):
+            if invalidated.get_child_value(index).get_string() == wanted:
+                self.generation += 1
+                self.queue()
+                return
 
     def queue(self):
         if not self.alive:

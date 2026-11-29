@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import stat
 import threading
+import time
 
 from .catalog import decode
 
@@ -152,29 +153,94 @@ class StateStore:
 
 
 class StateWriter:
-    """One writer, at most one pending snapshot; disk sync never blocks GTK."""
+    """Coalesced state publication with one worker and one pending snapshot.
+
+    Navigation can generate several updates while a page is being laid out.
+    Only the latest immutable snapshot is retained, and an unchanged snapshot
+    is discarded before opening the state lock.  ``flush`` is used by the
+    application close path to make the final accepted state durable.
+    """
     def __init__(self, store: StateStore):
         self.store = store
         self.lock = threading.Lock()
         self.pending = None
+        self.pending_key = None
+        self.written_key = None
+        self.active_key = None
         self.running = False
+        self.wake = threading.Event()
+        self.flush_requested = False
+        self.worker = None
 
-    def submit(self) -> bool:
+    @staticmethod
+    def _key(snapshot: dict) -> bytes:
+        return json.dumps(snapshot, ensure_ascii=False, sort_keys=True,
+                          separators=(',', ':')).encode('utf-8')
+
+    def submit(self, *, force: bool = False) -> bool:
         if self.store.error:
             return False
         snapshot = sanitize(self.store.data, self.store.valid)
+        key = self._key(snapshot)
         with self.lock:
+            if not force and key == self.pending_key:
+                return True
+            if not force and key in (self.written_key, self.active_key):
+                return True
             self.pending = snapshot
+            self.pending_key = key
             if not self.running:
                 self.running = True
-                threading.Thread(target=self._flush, name='help-preferences', daemon=False).start()
+                self.worker = threading.Thread(target=self._flush, name='help-preferences', daemon=True)
+                self.worker.start()
+        self.wake.set()
         return True
+
+    def flush(self, timeout: float = 2.0) -> bool:
+        """Publish the most recent snapshot, bounded by ``timeout``."""
+        if self.store.error:
+            return False
+        # ``submit`` deduplicates against the last durable snapshot.  Closing
+        # therefore flushes a pending change without writing an unchanged
+        # state a second time.
+        self.submit(force=False)
+        with self.lock:
+            self.flush_requested = True
+        self.wake.set()
+        deadline = time.monotonic() + max(0.1, timeout)
+        while time.monotonic() < deadline:
+            with self.lock:
+                if not self.running and self.pending is None:
+                    return not bool(self.store.error)
+            self.wake.wait(min(0.05, max(0.0, deadline - time.monotonic())))
+        return False
 
     def _flush(self):
         while True:
+            self.wake.wait(0.4)
+            self.wake.clear()
             with self.lock:
                 snapshot, self.pending = self.pending, None
+                key, self.pending_key = self.pending_key, None
+                self.active_key = key
+                immediate = self.flush_requested
+                self.flush_requested = False
                 if snapshot is None:
                     self.running = False
+                    self.worker = None
                     return
+            if not immediate:
+                # A short quiet period coalesces history and scroll updates
+                # without imposing a recurring timer on an idle application.
+                self.wake.wait(0.3)
+                self.wake.clear()
+                with self.lock:
+                    if self.pending is not None:
+                        snapshot, self.pending = self.pending, None
+                        key, self.pending_key = self.pending_key, None
+                        self.active_key = key
             self.store.save(snapshot)
+            with self.lock:
+                if not self.store.error:
+                    self.written_key = key
+                self.active_key = None
