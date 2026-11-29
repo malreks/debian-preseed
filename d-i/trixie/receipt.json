@@ -128,7 +128,7 @@
     "forky/hooks/target/etc/apt/server/preferences.d/optional/nvidia.pref": "0c9602e60b947601b7a2559dac20425e03193655a7302fc7a0d192fa8b93c98b",
     "forky/hooks/target/etc/apt/server/preferences.d/x11.pref": "f1bf7d0bf738e3c897ca67827fdb54bd174c130c5ab94603e5e1d9e8044cbc7d",
     "forky/hooks/target/etc/apt/server/sources.list.d/custom/pikaos-optional.sources": "0b7372a8e6639a67adafb6155180b51362eb3609910ea7d42d9de5ad54a9b095",
-    "forky/preseed.cfg": "2cdc5d24d916567fe09da60c5b2716b94653c1a2bdf10324ebeae30cd6513be9",
+    "forky/preseed.cfg": "799da741d155884333690444209e4c9f8cd62654aa4c22350b883ae9ebf7ff18",
     "trixie/classes/class-auto/arch/amd64.cfg": "ef281a7ab7e72279590ddc47ce2b7841520501e173b503297a810593471e0563",
     "trixie/classes/class-auto/arch/arm64.cfg": "4c3cfb002099fb17b5930ab6c31d1eb6b7f4adcea66ecbaae2c401eb6cc410a4",
     "trixie/classes/class-auto/cpu/amd.cfg": "a118fd164dafc9fc1b2c86d4f9f9ff369d2407e7a1f1ba1ea0768d24f0c624c6",
@@ -250,18 +250,18 @@
     "trixie/hooks/target/etc/apt/server/preferences.d/optional/nvidia.pref": "0ec04f16cc9ab97debcd6ec6269f55563e6ea1cf966899545b624458f302764e",
     "trixie/hooks/target/etc/apt/server/preferences.d/x11.pref": "94baeed7859a83e8e469cac8b91b58e1992e803584a8576215c5a1d89d0e42f5",
     "trixie/hooks/target/etc/apt/server/sources.list.d/custom/pikaos-optional.sources": "0b7372a8e6639a67adafb6155180b51362eb3609910ea7d42d9de5ad54a9b095",
-    "trixie/preseed.cfg": "276dd384aeee0b7f8dafef52fcf197e69c4e40adec19c052b31622ec5ecd8029"
+    "trixie/preseed.cfg": "0a0579e9b07891006a248b8bdbe1ddecda7b361a9d5721530a83297590855321"
   },
   "members": 2599,
   "products": {
-    "payload.manifest": "95c928d4054b74270d90c45062e032680329cd521b6eb27fbbbfd3911ab64dff",
-    "payload.tar.gz": "25caa6d1b0a82cc83a1aab1f0021712af363ed7947f2316a9fc5ccc7f1265037",
+    "payload.manifest": "273e2deacf8e3cd32f8d7f65ce69f1236a0006cd646a22c8ae6f2bd63d78f92d",
+    "payload.tar.gz": "f37bbd6c7f442f0cd3396302bdb0611044945b40aa1037331e804cc7f438b1a0",
     "source.sh": "737899f5e676dafaa054f5d36950836b5b2dd6324dc4c8852daed378cdcbfc93",
     "support-matrix.json": "d328e8a1b482f4f07a8878786019f27abd57c75550b4cd172ce45f6bf7dbb1ef"
   },
-  "release": "74db9f222f9f5a940aec960b13c5e7c34742eb848f815ddc15e2568533f655e9",
+  "release": "6082488987733df6c0707a136547a0b47541b8ebe622421c36cc18508915a527",
   "runtime_acceptance": "unverified; no installer, native checks or tests executed",
-  "source_fingerprint": "fc478355d922f5ec67ddde5a375c2fea11bd37678bcc20c9460058ec0467df31",
+  "source_fingerprint": "cd2772b34db19594c722ab1240227111ed0bb670b6a04961190d74e7a3d21326",
   "source_inputs": {
     "catalog/placeholder-registry.tsv": "b8199a71e0807b880ee04ce62c1c815edf260c10f875abe3496b3310dc9719af",
     "catalog/runtime-paths.tsv": "ab8e3b7dccf0258f30367d1ed582d4715371024ec530a85daaccdecd6376a581",
@@ -2388,7 +2388,7 @@
     "scripts/common/uplinks.sh": "b74e7880fd7be33c20dba881ef5c4533de1311fe8cdd019de2071b82016dec88",
     "scripts/common/virtualization.sh": "6b1b579046a0b02479eddec942836e72d422a353e276a13099312394091f4b40",
     "scripts/desktop/android-platform-tools-extract.py": "3ed04744ab465fbbb65b6f2791a7b93a7edb3e94afff4d17f61224888c7f57ac",
-    "scripts/desktop/android-platform-tools.sh": "73d04ec0754cfc76a86710ca48bb081c1fb88d80e9618d419fc8ef71dfe7e7a3",
+    "scripts/desktop/android-platform-tools.sh": "89d926cdfc7cd22a87815f2a1dc93233f78c090906cb6c671ea11f83f285a668",
     "scripts/desktop/appearance-setup.py": "b908ad30fe795217047f1dafd9f7fdc3af1c6dc9e99bc1843de6b76fe6c509df",
     "scripts/desktop/appearance_setup/__init__.py": "67f698823d67ae814277b0dfe04097a000a21e74ef56e473d48be4ccc474f38f",
     "scripts/desktop/appearance_setup/defaults.py": "0bc414d330a567d54d816c1ab1b20d4ede85a18686d4c1f3b85e555f771b0315",
